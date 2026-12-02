@@ -51,9 +51,8 @@ LS.Meals = (function () {
     return portions;
   }
 
-  // 간호사(의료 전문)가 일행에 있으면 식중독 기간이 줄어든다 (임시값)
-  function hasMedic(state) { return state.crew.some((m) => LS.CHARACTERS[m.id].expert === 'medic'); }
-  function poisonHours(state) { return C().food.poisonHours * (hasMedic(state) ? C().medic.poisonHoursFactor : 1); }
+  // 식중독 기간 (10장 12시간). 간호사 임시 능력(절반)은 6단계 치료가 들어오며 뺐다 (2026-12-02)
+  function poisonHours() { return C().food.poisonHours; }
 
   function poisonChance(freshness) {
     for (const p of C().food.poison) if (freshness >= p.min) return p.chance;
@@ -97,7 +96,7 @@ LS.Meals = (function () {
     }
     if (poisoned.length) {
       const who = poisoned.map((m) => R().name(m.id)).join(', ');
-      LS.State.addLog(state, `식중독: ${who}`, true, 'body', `HP -10 · ${poisonHours(state)}시간 동안 외부 작업 불가 · 기력 회복 절반${hasMedic(state) ? ' · 간호사가 돌봐서 빨리 낫는다' : ''}`);
+      LS.State.addLog(state, `식중독: ${who}`, true, 'body', `HP -10 · ${poisonHours(state)}시간 동안 외부 작업 불가 · 기력 회복 절반`);
       out.push({ stop: true, toast: `식중독: ${who} (HP -10, ${poisonHours(state)}시간 외부 작업 불가)`, important: true });
     }
     // 합류 조건: 하루 두 끼 정상 배급 (김나래)

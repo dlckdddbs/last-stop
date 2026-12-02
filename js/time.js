@@ -147,7 +147,7 @@ LS.Time = (function () {
   }
 
   // 결말: 판정·마지막 장면·여행 기록은 ending.js (24~25장)
-  // reason: arrived 공항 접수 | deadline 마감 | protagonist·heroTurned 주인공 | selfExit 스스로 내림 | wipe 전멸
+  // reason: arrived 공항 접수 | deadline 마감 | protagonist·heroTurned 주인공 | selfExit 스스로 내림 | leader 리더 교체(내린 리더) | wipe 전멸
   function gameOver(reason) {
     if (state.gameOver) return;
     state.gameOver = true;

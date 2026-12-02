@@ -53,6 +53,9 @@ LS.Travel = (function () {
     if (state.bus.durability <= 0) return '버스가 멈췄다 (내구도 0). 정비가 필요하다';
     const outside = state.crew.find((m) => m.task && LS.Tasks.DEF[LS.Tasks.find(state, m.task).type].outside);
     if (outside) return `${LS.Rules.josa(R().name(outside.id), '이가')} 밖에 있다. 돌아와야 출발할 수 있다`;
+    // 약 치료는 간호사 + 간이 의무실이 있어야 달리면서 이어 간다 (11장). 아니면 끝나거나 중단해야 출발한다
+    const treating = state.tasks.find((t) => t.type === 'treat' && !(LS.Medical.isNurse(R().member(state, t.members[0])) && LS.Medical.hasFacility(state, 'infirmary')));
+    if (treating) return `${R().name(treating.patient)}를 치료하는 중이다. 끝나거나 중단해야 출발할 수 있다 (달리면서 치료하려면 간호사 + 간이 의무실)`;
     const bar = state.locationId !== 'roadside' ? LS.Factions.blockReason(state, toId) : '';
     if (bar) return bar;
     const p = plan(state, toId, driverId);
@@ -68,7 +71,7 @@ LS.Travel = (function () {
     const reason = departBlockReason(state, toId, driverId);
     if (reason) return { error: reason };
     // 버스 옆에서 자거나 경계 서던 사람은 버스에 타고, 이동 중 휴식으로 이어간다
-    state.tasks.slice().forEach((t) => { const d = LS.Tasks.DEF[t.type]; if (d.timed || d.person) LS.Tasks.abort(state, t.id); });   // 잠·경계·면담·검사는 출발하면 끝난다
+    state.tasks.slice().forEach((t) => { const d = LS.Tasks.DEF[t.type]; if (d.timed || d.person || t.type === 'care') LS.Tasks.abort(state, t.id); });   // 잠·경계·면담·검사·간병은 출발하면 끝난다 (간병은 안전한 정차 장소에서만)
     const fromLabel = LS.State.location(state).name;
     let travel;
     if (state.locationId === 'roadside') {
@@ -92,6 +95,8 @@ LS.Travel = (function () {
     travel.startedAt = state.minute;
     LS.People.onDepart(state);   // 태울지 정하지 않은 사람은 두고 간다
     const toasts = LS.Zombie.onDepart(state, travel.driverId);   // 밤 떠나기·포위 돌파 대가, 추격 기록
+    const debt = LS.Medical.onDepart(state, state.locationId);   // 먼저 받은 해독제 값을 다 치르지 않고 떠나면 (12장)
+    if (debt) toasts.push(debt);
     state.travel = travel;
     state.roadside = null;
     delete state.places.roadside;
@@ -128,7 +133,7 @@ LS.Travel = (function () {
     if (state.bus.durability <= 0) return { error: '버스가 멈췄다 (내구도 0)' };
     const block = loopBlock(state);
     if (block) return { error: block };
-    state.tasks.slice().forEach((t) => { const d = LS.Tasks.DEF[t.type]; if (d.timed || d.person) LS.Tasks.abort(state, t.id); });   // 잠·경계·면담·검사는 출발하면 끝난다
+    state.tasks.slice().forEach((t) => { const d = LS.Tasks.DEF[t.type]; if (d.timed || d.person || t.type === 'care') LS.Tasks.abort(state, t.id); });   // 잠·경계·면담·검사·간병은 출발하면 끝난다 (간병은 안전한 정차 장소에서만)
     const d = loopDriver(state);
     const loc = LS.State.location(state);
     const toasts = LS.Zombie.onDepart(state, d.id);   // 돌고 돌아오면 같은 자리라, 만난 사람은 그대로 기다린다
@@ -216,7 +221,8 @@ LS.Travel = (function () {
       out.push({ dialog: fuelEvent(state) });
       return out;
     }
-    if (driver.energy <= C().driver.minEnergy + 1e-6 || driver.mental < C().driver.minMental) {
+    // 기력·정신력이 바닥났거나, 다쳐서(출혈·염좌) 더 운전할 수 없으면 교대한다
+    if (driver.energy <= C().driver.minEnergy + 1e-6 || driver.mental < C().driver.minMental || R().injured(driver)) {
       out.push({ dialog: fatigueEvent(state, driver) });
     }
     return out;
@@ -231,14 +237,12 @@ LS.Travel = (function () {
       return [];
     }
     if (sev === 'injury') {
-      R().hurt(state, driver, -5, C().shock.minorInjury);
-      text = `급정거로 ${LS.Rules.josa(R().name(driver.id), '이가')} 다쳤다. (HP -5)`;
+      text = `급정거 · ${LS.Medical.injure(state, driver, -5, LS.Medical.accidentKind('injury'), C().shock.minorInjury)}`;
     } else {
       state.bus.durability = Math.max(0, state.bus.durability - 10);
       const victim = R().pick(state.crew);
       state.crew.filter((m) => m !== victim).forEach((m) => R().addMental(m, C().shock.majorWitness));
-      R().hurt(state, victim, -10, C().shock.majorInjury);
-      text = `버스가 잔해에 부딪혔다. 내구도 -10, ${R().name(victim.id)} HP -10`;
+      text = `버스가 잔해에 부딪혔다 (내구도 -10) · ${LS.Medical.injure(state, victim, -10, LS.Medical.accidentKind('major'), C().shock.majorInjury)}`;
     }
     LS.State.addLog(state, text, true, 'body', '운전 실수');
     return [{ stop: true, toast: text, important: true }];
@@ -373,7 +377,9 @@ LS.Travel = (function () {
     return {
       title: '운전자 교대 필요',
       screen: 'travel',
-      lines: [{ speaker: 'narration', text: `${R().name(driver.id)}의 ${driver.mental < C().driver.minMental ? '정신력이 흔들린다' : '기력이 바닥났다'}. 더 운전하면 위험하다.` }],
+      lines: [{ speaker: 'narration', text: R().injured(driver)
+        ? `${R().josa(R().name(driver.id), '이가')} 다쳤다 (${driver.bleed ? '출혈' : '염좌'}). 더는 핸들을 잡을 수 없다.`
+        : `${R().name(driver.id)}의 ${driver.mental < C().driver.minMental ? '정신력이 흔들린다' : '기력이 바닥났다'}. 더 운전하면 위험하다.` }],
       observations: [
         `${R().name(driver.id)} 기력 ${Math.round(driver.energy)}`,
         `남은 운전: 약 ${R().hoursLabel(etaMinutes(state))}`,

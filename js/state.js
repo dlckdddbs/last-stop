@@ -14,7 +14,10 @@ LS.State = (function () {
       lastHpSleep: -99999,        // 수면 HP 보너스를 받은 시각
       lastTalk: -99999,           // 회복 대화에 참여한 시각
       infectedAt: null,           // 물린 시각(분). 감염 시계 (12장)
-      isolated: false             // 66시간 결정에서 격리 좌석을 골랐는가
+      isolated: false,            // 66시간 결정에서 격리 좌석을 골랐는가
+      bleed: null,                // 출혈 { since, temp } (11장): temp면 임시 처치를 했다
+      sprain: null,               // 염좌·심한 타박상 { since, restMin }: 누워 쉰 시간을 모은다
+      lastCare: -99999            // 약 없는 간병으로 HP를 회복한 시각 (24시간 1회)
     };
   }
 

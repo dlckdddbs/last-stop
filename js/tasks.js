@@ -47,7 +47,25 @@ LS.Tasks = (function () {
                        help: '30분 동안 말로 통행료를 깎아 봐요. 실패할 수도 있어요 (한 번만).' },
     // 5단계 3차: 부탁에서 하는 일 (조사·재료 찾기·구조). 시간은 부탁마다 다르다
     errand:          { label: '부탁 일',         crew: 2, minutes: 120, drain: 'heavy', heavy: true, outside: true,
-                       help: '맡은 부탁의 일을 해요. 끝나면 부탁이 완료돼요.' }
+                       help: '맡은 부탁의 일을 해요. 끝나면 부탁이 완료돼요.' },
+    // 6단계: 치료 (11장). patient: 돌보는 사람(crew명)을 고르고, 치료받는 사람은 task.patient로 함께 묶인다
+    // moving: 달리는 중에도 할 수 있다 (약 치료는 간호사 + 간이 의무실일 때만)
+    treat:           { label: '약 치료',         crew: 1, drain: 'light', outside: false, patient: true, moving: true },
+    firstaid:        { label: '임시 출혈 처치',   crew: 1, drain: 'light', outside: false, patient: true, moving: true, noSlow: true,
+                       help: '약 없이 상처를 눌러 묶어요 (30분). 피를 완전히 멈추지는 못해요: 시간당 HP -3 → -2. 아무나 할 수 있어요.' },
+    care:            { label: '약 없이 간병',     crew: 1, drain: 'light', outside: false, patient: true, noSlow: true,
+                       help: '약 없이 8시간 곁에서 돌봐요. HP +5 (한 사람당 24시간에 1번). 출혈·염좌·감염은 낫지 않고, 처치 안 한 출혈이 있으면 회복하지 못해요.' },
+    clinic:          { label: '진료소 치료',     crew: 1, outside: true, noWork: true, noSlow: true, selfPatient: true,
+                       help: '진료소에 들어가 2시간 치료받아요. 출혈·염좌를 고치고 HP +15.' },
+    // 6단계: 버스 설비 (13장). 설치는 정비라서 정비 사고 표를 쓴다 [해석]
+    install:         { label: '설비 설치',       crew: 1, drain: 'heavy', heavy: true, mistake: 'repair', outside: false, install: true },
+    uninstall:       { label: '설비 철거',       crew: 1, drain: 'heavy', heavy: true, outside: false, install: true },
+    radio:           { label: '통신 확인',       crew: 1, drain: 'light', outside: false, noSlow: true },
+    // 6단계: 해독제 일손 (12장). 치료·정비 합계 20시간 (2명이면 각 10시간). 멈춰도 한 만큼은 남는다
+    // 6단계: 독자 행동 (18장, 신뢰 20~39). 불만이 쌓인 사람이 스스로 쉰다. 플레이어가 배정하지 않는다
+    strike:          { label: '혼자 쉬는 중',     crew: 1, timed: true, rest: 'seatRest', outside: false, noWork: true, system: true },
+    labor:           { label: '해독제 일손',     crew: 1, multi: true, drain: 'heavy', heavy: true, outside: true,
+                       help: '거점의 환자를 돌보고 발전기·차량을 손봐 줘요. 모두 20시간어치 (2명이면 각 10시간). 기력이 30에 닿으면 멈추지만 한 만큼은 남아요.' }
   };
 
   const PHASE = { check: '확인·바리케이드 치는 중', walk: '가는 중', sleep: '자는 중', return: '돌아오는 중', hold: '위협 앞에서', clear: '정리·바리케이드 치는 중' };
@@ -65,6 +83,8 @@ LS.Tasks = (function () {
   // 작업 속도: 기력 60 미만이 섞이면 느려진다. 대화·외부 확인처럼 가벼운 일은 예외 (2026-11-10)
   function speedOf(type, ms) { return DEF[type].noSlow || !ms.length ? 1 : R().speedFactor(ms); }
   function members(state, task) { return task.members.map((id) => R().member(state, id)).filter(Boolean); }
+  // 일하는 사람 (치료받는 사람은 빼고): 속도·기력 소모는 이 사람들 기준
+  function workers(state, task) { return members(state, task).filter((m) => m.id !== task.patient); }
   function find(state, id) { return state.tasks.find((t) => t.id === id); }
   function names(ms) { return ms.map((m) => R().name(m.id)).join('·'); }
   function spotOf(state, task) {
@@ -105,27 +125,72 @@ LS.Tasks = (function () {
       return R2.investigateMin + (ids.includes('yoon_jaeha') ? R2.removeMinFirefighter : R2.removeMin);
     }
     if (type === 'errand') return LS.Requests.workMinutes(opts.purpose, state);
+    if (type === 'treat') return LS.Medical.treatMinutes(state);
+    if (type === 'firstaid') return C().injury.firstAidMin;
+    if (type === 'care') return C().treat.careMin;
+    if (type === 'clinic') return C().clinic.minutes;
+    if (type === 'install') return LS.Bus.plan(state, opts.facility, R().member(state, ids[0]), opts.mode).minutes;
+    if (type === 'uninstall') return LS.FACILITY_RULES.removeMin;
+    if (type === 'radio') return LS.FACILITY_RULES.radioMin;
+    if (type === 'labor') return Math.ceil(LS.Medical.laborLeft(state, state.locationId) / Math.max(1, ids.length));
     // 지역 경험자(김나래): 경로 정찰 2시간 → 1시간 (16장 전문가)
     if (type === 'scout_route' && ids.some((id) => (LS.CHARACTERS[id] || {}).expert === 'local')) return 60;
     return d.minutes || 0;
   }
 
   // ---------- 가능 여부 ----------
-  function validate(state, type, ids, opts) {
+  function validateCore(state, type, ids, opts) {
     const d = DEF[type];
     opts = opts || {};
-    if (state.travel) return '이동 중에는 할 수 없다';
+    if (state.travel && !d.moving) return '이동 중에는 할 수 없다';
     if (!ids.length) return '인원을 고르세요';
     if (d.multi ? ids.length < d.crew : ids.length !== d.crew) return `${d.crew}명${d.multi ? ' 이상' : ''}이 필요하다`;
     const ms = ids.map((id) => R().member(state, id));
     if (ms.some((m) => !m)) return '없는 인원이 있다';
     const busy = ms.find((m) => m.task);
     if (busy) return `${josa(R().name(busy.id), '은는')} 다른 일을 하고 있다`;
+    if (state.travel && ms.some((m) => m.id === state.travel.driverId)) return '운전 중인 사람은 맡을 수 없다';
     if (d.outside && LS.Zombie.siegeActive(state)) return '포위 중에는 밖에 나갈 수 없다';
     const tempM = ms.find((m) => m.temp);
-    if (tempM && !d.isSleep) return `${josa(R().name(tempM.id), '은는')} 목적지까지 가는 동행이라 일을 맡지 않는다`;
+    if (tempM && !d.isSleep && !d.selfPatient) return `${josa(R().name(tempM.id), '은는')} 목적지까지 가는 동행이라 일을 맡지 않는다`;
     const kid = ms.find((m) => LS.CHARACTERS[m.id].child);
-    if (kid && (!d.isSleep || opts.clear)) return `${josa(R().name(kid.id), '은는')} 아이라서 일을 맡지 않는다`;
+    if (kid && ((!d.isSleep && !d.selfPatient) || opts.clear)) return `${josa(R().name(kid.id), '은는')} 아이라서 일을 맡지 않는다`;
+    // 출혈 중이거나 HP가 너무 낮으면 가벼운 일도 못 한다 (11장 '출혈: 작업 불가', HP 1~15 치료·휴식만)
+    if (!d.isSleep && !d.selfPatient) {
+      const hurt = ms.find((m) => !R().canWork(state, m));
+      if (hurt) return `${josa(R().name(hurt.id), '은는')} 지금 일을 맡을 수 없다 (${R().bodyBlock(state, hurt, 'work')})`;
+    }
+    if (d.patient) {
+      const pb = patientBlock(state, type, ms, opts);
+      if (pb) return pb;
+    }
+    if (type === 'install') {
+      const ib = LS.Bus.installBlock(state, opts.facility);
+      if (ib) return ib;
+      const pl = LS.Bus.plan(state, opts.facility, ms[0], opts.mode);
+      if (state.resources.parts < pl.parts) return `부품 ${pl.parts}개가 필요하다 (지금 ${state.resources.parts}개)`;
+    }
+    if (type === 'uninstall') { const rb = LS.Bus.removeBlock(state, opts.slot); if (rb) return rb; }
+    if (type === 'labor') {
+      const lb = LS.Medical.laborBlock(state, state.locationId);
+      if (lb) return lb;
+      if (ids.length > LS.ANTIDOTE.laborCrewMax) return `일손은 ${LS.ANTIDOTE.laborCrewMax}명까지`;
+      if (state.tasks.some((t) => t.type === 'labor')) return '이미 일손을 돕는 중이다';
+    }
+    if (type === 'radio') {
+      const rb = LS.Bus.radioBlock(state);
+      if (rb) return rb;
+      if (!LS.Bus.RADIO_KIND[opts.purpose]) return '무엇을 확인할지 고르세요';
+      if (state.tasks.some((t) => t.type === 'radio')) return '이미 누가 통신 공간을 쓰고 있다';
+    }
+    if (type === 'clinic') {
+      const cost = LS.Medical.clinicCost(state);
+      if (!cost) return '진료소가 아니다';
+      if (!LS.Factions.entry(state, state.locationId).open) return LS.Factions.entry(state, state.locationId).why;
+      const p = ms[0];
+      if (!p.bleed && !p.sprain && p.hp >= 100) return `${josa(R().name(p.id), '은는')} 치료할 데가 없다`;
+      if (!LS.Factions.canPay(state, cost)) return `치료 대가 ${LS.Factions.costText(cost)}이 모자라다`;
+    }
     if (d.person) {
       const r = state.people[opts.person];
       if (!r || r.status !== 'met' || r.at !== state.locationId) return '이야기할 사람이 없다';
@@ -143,11 +208,14 @@ LS.Tasks = (function () {
     }
     if (d.outside && !d.noWork) {
       const sick = ms.find((m) => !R().canOutside(state, m));
-      if (sick) return `${josa(R().name(sick.id), '은는')} 밖에 나갈 수 없다 (${R().isPoisoned(state, sick) ? '식중독' : 'HP 낮음'})`;
+      if (sick) return `${josa(R().name(sick.id), '은는')} 밖에 나갈 수 없다 (${R().bodyBlock(state, sick, 'outside') || 'HP 낮음'})`;
     }
     if (d.heavy) {
       const tired = ms.find((m) => !R().canHeavy(state, m));
-      if (tired) return `${R().name(tired.id)}의 기력이 부족하다 (30 이하)`;
+      if (tired) {
+        const why = R().bodyBlock(state, tired, 'heavy');
+        return why === '기력 30 이하' || !why ? `${R().name(tired.id)}의 기력이 부족하다 (30 이하)` : `${josa(R().name(tired.id), '은는')} 힘든 일을 할 수 없다 (${why})`;
+      }
     }
     const place = LS.State.place(state);
     const spot = opts.spotId && place ? place.spots[opts.spotId] : null;
@@ -205,6 +273,39 @@ LS.Tasks = (function () {
     return '';
   }
 
+  // 리더 신뢰에 따른 거부 (18장, 6단계): 다른 조건을 다 통과한 배치만, 위험·불공정하면 신뢰 구간에 따라 거부한다
+  function validate(state, type, ids, opts) {
+    const r = validateCore(state, type, ids, opts);
+    return r || LS.Leader.blockReason(state, type, ids, opts || {});
+  }
+
+  // 치료받는 사람 확인 (돌보는 사람 ms는 위에서 확인했다)
+  function patientBlock(state, type, ms, opts) {
+    const p = R().member(state, opts.patient);
+    if (!p) return '치료받을 사람이 없다';
+    const pn = R().name(p.id);
+    if (ms.some((m) => m.id === p.id)) return '자기 자신은 돌볼 수 없다';
+    if (p.task) return `${josa(pn, '은는')} 다른 일을 하고 있다 (먼저 중단하세요)`;
+    if (state.travel && state.travel.driverId === p.id) return `${josa(pn, '은는')} 운전 중이다`;
+    if (state.tasks.some((t) => t.patient === p.id)) return `${josa(pn, '은는')} 이미 치료받는 중이다`;
+    if (type === 'treat') {
+      if (state.resources.meds < C().treat.meds) return '의약품이 없다';
+      if (p.hp >= 100 && !p.bleed) return `${josa(pn, '은는')} 치료할 데가 없다`;
+      if (state.travel) return LS.Medical.movingTreatBlock(state, ms[0], p);
+    }
+    if (type === 'firstaid') {
+      if (!p.bleed) return `${josa(pn, '은는')} 피를 흘리지 않는다`;
+      if (p.bleed.temp) return '이미 임시 처치를 했다 (더 멈추려면 약 치료)';
+    }
+    if (type === 'care') {
+      if (p.hp >= 100) return `${josa(pn, '은는')} 돌볼 데가 없다`;
+      if (p.bleed && !p.bleed.temp) return '처치하지 않은 출혈이 있으면 간병으로 회복하지 못한다 (먼저 임시 출혈 처치)';
+      if (LS.Zombie.siegeActive(state)) return '포위 중에는 간병할 수 없다 (안전한 정차 장소에서만)';
+      if (!LS.Medical.careReady(state, p)) return `${josa(pn, '은는')} 오늘 이미 간병받았다 (24시간에 1번)`;
+    }
+    return '';
+  }
+
   // 모두 밖으로 나가게 되는가 (버스가 비면 엔진이 꺼진다)
   function wouldEmptyBus(state, type, ids) {
     if (!DEF[type].outside || type === 'lodge') return false;   // 대피소 숙박은 버스도 담장 안에 둔다
@@ -224,6 +325,11 @@ LS.Tasks = (function () {
     const reason = validate(state, type, ids, opts);
     const ms = ids.map((id) => R().member(state, id)).filter(Boolean);
     const out = { reason, minutes: 0, drain: 0, mistake: null, checker: null };
+    // 치료: 얼마나 회복하는가
+    if (type === 'treat') { out.hpGain = LS.Medical.treatHp(ms[0]); out.meds = C().treat.meds; }
+    if (type === 'care') out.hpGain = C().treat.careHp;
+    if (type === 'clinic') { out.hpGain = C().clinic.hp; out.cost = LS.Medical.clinicCost(state); }
+    if (type === 'install' && LS.Bus.def(opts.facility)) { const pl = LS.Bus.plan(state, opts.facility, ms[0], opts.mode); out.parts = pl.parts; out.note = pl.note; }
     if (type === 'shelter') { out.checker = checkerOf(state, ms); return out; }
     if (d.timed) {
       out.minutes = opts.hours ? opts.hours * 60 : 0;
@@ -244,10 +350,12 @@ LS.Tasks = (function () {
     if (reason) return { error: reason };
     const d = DEF[type];
     const ms = ids.map((id) => R().member(state, id));
+    const patient = d.patient ? R().member(state, opts.patient) : null;
     const task = {
       id: 't' + (seq++),
       type,
-      members: ids.slice(),
+      members: patient ? ids.concat([patient.id]) : ids.slice(),
+      patient: patient ? patient.id : (d.selfPatient ? ids[0] : null),
       locId: state.locationId,
       spotId: opts.spotId || null,
       routeKey: opts.routeKey || null,
@@ -271,6 +379,36 @@ LS.Tasks = (function () {
       detail += ` · 부품 -${C().repair.parts}`;
     }
     if (type === 'lodge') detail += ` · ${LS.Factions.startLodge(state, opts.hours || 8)}`;
+    // 약 치료: 의약품은 시작할 때 쓰고, 출혈은 그때 멈춘다. HP는 끝나야 오른다 (11장)
+    if (type === 'treat') {
+      state.resources.meds -= C().treat.meds;
+      detail += ` → ${R().name(patient.id)} · 의약품 -${C().treat.meds}`;
+      if (patient.bleed) { patient.bleed = null; detail += ' · 출혈이 멈췄다'; }
+      if (state.travel) detail += ' · 달리는 중 치료 (간호사 + 간이 의무실)';
+    }
+    if (type === 'treat') task.hpGain = LS.Medical.treatHp(ms[0]);   // 간호사가 하면 +20
+    // 설비 설치: 부품은 시작할 때 쓴다. 중단하면 진척을 남겨 두고, 다시 시작하면 부품 없이 이어 한다
+    if (type === 'install') {
+      const id = opts.facility;
+      const pl = LS.Bus.plan(state, id, ms[0], opts.mode);
+      state.bus.pending = state.bus.pending || {};
+      if (!state.bus.pending[id]) {
+        state.resources.parts -= pl.parts;
+        state.bus.pending[id] = { workTotal: pl.minutes, workDone: 0, parts: pl.parts };
+        detail += ` · 부품 -${pl.parts}`;
+      } else detail += ' · 하던 설치를 이어 한다';
+      if (pl.note) detail += ` · ${pl.note}`;
+      task.facility = id;
+    }
+    if (type === 'uninstall') { task.slot = opts.slot; task.facName = (state.bus.facilities[opts.slot] || {}).name; }
+    if (type === 'firstaid' || type === 'care') detail += ` → ${R().name(patient.id)}`;
+    if (type === 'clinic') {
+      const cost = LS.Medical.clinicCost(state);
+      LS.Factions.pay(state, cost);
+      detail += ` · ${LS.Factions.costText(cost)}`;
+      const p = ms[0];
+      if (p.bleed) { p.bleed = null; task.stoppedBleed = true; detail += ' · 출혈이 멈췄다'; }   // 진료소는 들어가자마자 피부터 멈춘다
+    }
     if (type === 'errand') LS.Requests.onErrandStart(state, opts.purpose);
     if (type === 'shelter') {
       const spot = spotOf(state, task);
@@ -292,6 +430,9 @@ LS.Tasks = (function () {
     if (d.isSleep) ms.forEach((m) => { m.sleepStreak = 0; });
     state.tasks.push(task);
     ms.forEach((m) => { m.task = task.id; });
+    if (patient) patient.task = task.id;
+    const share = LS.Leader.onStart(state, type, ids);   // 밖 힘든 일 기록 · 대장이 직접 나서면 부담 분담 +2 (참조 A)
+    if (share) detail += ` · ${share} (부담 분담)`;
     const shelterTitle = task.clear ? `${josa(spotLabel(state, task), '으로')} 좀비를 처리하러 간다` : `${josa(spotLabel(state, task), '으로')} 자러 간다`;
     LS.State.addLog(state, type === 'shelter' ? shelterTitle : `${taskTitle(state, task)} 시작`, false, 'task', detail);
     updateBusPresence(state);
@@ -395,6 +536,10 @@ LS.Tasks = (function () {
     const d = DEF[task.type];
     if (task.type === 'shelter') return `${spotLabel(state, task)} 잠자리`;
     if (task.type === 'errand') return `부탁: ${LS.Requests.workLabel(state, task.purpose)}`;
+    if (task.patient && d.patient) return `${R().name(task.patient)} ${d.label}`;
+    if (task.type === 'install') return `${LS.Bus.def(task.facility).name} ${LS.Bus.isUpgrade(task.facility) ? '작업' : '설치'}`;
+    if (task.type === 'uninstall') return `${task.facName || '설비'} 철거`;
+    if (task.type === 'radio') return `통신 확인: ${(LS.Bus.RADIO_KIND[task.purpose] || {}).label || ''}`;
     if (task.spotId) return `${spotLabel(state, task)} ${d.label}`;
     if (task.person) return `${LS.ENCOUNTERS[task.person].who.map((id) => R().name(id)).join('·')} ${d.label}`;
     if (task.routeKey) {
@@ -423,7 +568,8 @@ LS.Tasks = (function () {
       R().addMental(m, S.mentalBonus);
       LS.State.addLog(state, `${R().name(m.id)}: 푹 잤다`, false, 'body', `연속 ${S.mentalHours}시간 수면 · 정신력 +${S.mentalBonus}`);
     }
-    if (m.sleepStreak >= S.hpHours * 60 && m.hp < 100 && m.deficit === 0 && state.minute - m.lastHpSleep >= S.cooldownHours * 60) {
+    // 자연 회복은 결핍 0 · 작업 제한 부상(출혈·염좌)이 없을 때만 (11장)
+    if (m.sleepStreak >= S.hpHours * 60 && m.hp < 100 && m.deficit === 0 && !R().injured(m) && state.minute - m.lastHpSleep >= S.cooldownHours * 60) {
       m.lastHpSleep = state.minute;
       m.hp = Math.min(100, m.hp + S.hpBonus);
       LS.State.addLog(state, `${R().name(m.id)}: 몸이 조금 회복됐다`, false, 'body', `연속 ${S.hpHours}시간 수면 · HP +${S.hpBonus}`);
@@ -499,6 +645,14 @@ LS.Tasks = (function () {
     const ms = members(state, task);
     if (!ms.length) { remove(state, task); return []; }
     if (task.type === 'shelter') return advanceShelter(state, task, ms, prev, next);
+    if (d.patient) {
+      // 치료받는 사람이나 돌보는 사람이 없어지면 중단한다. 치료받는 사람은 누워서 쉰다
+      const p = R().member(state, task.patient);
+      if (!p || !workers(state, task).length) return complete(state, task, 'abort');
+      R().applyRest(state, p, 'seatRest', dt);
+      // 간이 의무실이 켜지거나 꺼지면 치료 시간이 바뀐다 (13장: 꺼지면 일반 치료 시간)
+      if (task.type === 'treat') task.workTotal = LS.Medical.treatMinutes(state);
+    }
     if (d.timed) {
       const safe = task.type !== 'camp' || campSafety(state).safe;
       ms.forEach((m) => {
@@ -508,8 +662,9 @@ LS.Tasks = (function () {
       });
       return next >= task.endAt - 1e-6 ? complete(state, task, 'done') : [];
     }
-    task.workDone += dt * speedOf(task.type, ms);
-    if (d.drain) ms.forEach((m) => R().applyDrain(m, C().energy[d.drain], dt));
+    const ws = workers(state, task);   // 치료받는 사람은 일하지 않는다
+    task.workDone += dt * speedOf(task.type, ws);
+    if (d.drain) ws.forEach((m) => R().applyDrain(m, C().energy[d.drain], dt));
     if (task.workDone >= task.workTotal - 1e-6) return complete(state, task, 'done');
     if (d.heavy && ms.some((m) => m.energy <= C().energy.heavyMin + 1e-6)) return complete(state, task, 'fatigue');
     return [];
@@ -522,7 +677,7 @@ LS.Tasks = (function () {
     if (d.timed) return Math.max(0, task.endAt - state.minute);
     const ms = members(state, task);
     if (!ms.length) return 0;
-    let t = Math.max(0, (task.workTotal - task.workDone) / speedOf(task.type, ms));
+    let t = Math.max(0, (task.workTotal - task.workDone) / speedOf(task.type, workers(state, task)));
     if (d.heavy && d.drain) {
       const rate = -C().energy[d.drain];
       const low = Math.min(...ms.map((m) => m.energy));
@@ -555,21 +710,17 @@ LS.Tasks = (function () {
       return eff.text;
     }
     const victim = ms[task.victimIndex % ms.length];
-    const vname = R().name(victim.id);
-    if (sev === 'injury') {
-      R().hurt(state, victim, eff.hp, C().shock.minorInjury);
-      return `${josa(vname, '이가')} 다쳤다. (HP ${eff.hp})`;
-    }
+    // 부상 종류 (11장): 부상 → 가벼운 상처 또는 염좌, 큰 사고 → 출혈 [해석]
+    if (sev === 'injury') return LS.Medical.injure(state, victim, eff.hp, LS.Medical.accidentKind('injury'), C().shock.minorInjury);
     ms.filter((m) => m !== victim).forEach((m) => R().addMental(m, C().shock.majorWitness));
-    R().hurt(state, victim, eff.hp, C().shock.majorInjury);
-    return `${josa(vname, '이가')} 크게 다쳤다. (HP ${eff.hp})`;
+    return '크게 ' + LS.Medical.injure(state, victim, eff.hp, LS.Medical.accidentKind('major'), C().shock.majorInjury);
   }
 
   // ---------- 완료·중단 ----------
   function complete(state, task, reason) {
     const d = DEF[task.type];
     const ms = members(state, task);
-    const who = names(ms);
+    const who = names(DEF[task.type].patient ? workers(state, task) : ms);   // 치료는 돌본 사람만
     const frac = d.timed ? 1 : Math.min(1, task.workDone / task.workTotal);
     const done = reason === 'done';
     const parts = [];
@@ -639,7 +790,8 @@ LS.Tasks = (function () {
       if (done) {
         const before = state.bus.durability;
         const mech = ms.some((m) => LS.CHARACTERS[m.id].expert === 'mechanic') ? 5 : 0;   // 정비원 수리 +5 (13장)
-        state.bus.durability = Math.min(state.bus.maxDurability, before + C().repair.amount + mech);
+        const base = LS.Bus.on(state, 'workbench') ? LS.FACILITY_RULES.workbenchRepair : C().repair.amount;   // 정비 작업대가 돌아가면 +20
+        state.bus.durability = Math.min(state.bus.maxDurability, before + base + mech);
         summary = `내구도 ${before} → ${state.bus.durability}`;
       } else {
         summary = '정비를 마치지 못했다 (부품은 이미 썼다)';
@@ -647,6 +799,62 @@ LS.Tasks = (function () {
     }
 
     if (task.type === 'fight') summary = '주변을 정리하고 돌아왔다';
+
+    // 6단계: 버스 설비 (13장)
+    if (task.type === 'install') {
+      const id = task.facility;
+      const pend = (state.bus.pending || {})[id];
+      if (done) {
+        const block = LS.Bus.isUpgrade(id) ? '' : (LS.Bus.freeSlot(state) < 0 ? '빈 칸이 없다' : '');
+        if (block) { summary = `${LS.Bus.def(id).name}: ${block} (진척은 남겨 둔다)`; if (pend) pend.workDone = pend.workTotal - 10; }
+        else { summary = LS.Bus.apply(state, id, pend ? pend.parts : 0); if (state.bus.pending) delete state.bus.pending[id]; }
+      } else {
+        if (pend) pend.workDone = Math.min(pend.workTotal - 10, pend.workDone + task.workDone);
+        summary = `${LS.Bus.def(id).name} 설치를 멈췄다 (진척을 남겨 두었다가 부품 없이 이어 할 수 있다)`;
+      }
+      important = true;
+    }
+    if (task.type === 'uninstall') {
+      if (done) { const rb = LS.Bus.removeBlock(state, task.slot, task); summary = rb ? `떼어 내지 못했다 (${rb})` : LS.Bus.remove(state, task.slot); }
+      else summary = '철거를 멈췄다';
+      important = true;
+    }
+    if (task.type === 'labor') {
+      // 한 만큼(사람×분)을 거점에 남긴다. 20시간이 차면 해독제를 받거나, 먼저 받은 값을 다 갚는다
+      summary = LS.Medical.onLabor(state, task.locId, Math.round(task.workDone * Math.max(1, workers(state, task).length)));
+      important = true;
+    }
+    if (task.type === 'radio') {
+      summary = done ? LS.Bus.radioInfo(state, task.purpose) : '통신을 끊었다';
+      important = done;
+    }
+
+    // 6단계: 치료 결과 (11장). 중단하면 약은 돌아오지 않고 HP도 오르지 않는다
+    if (DEF[task.type].patient || task.type === 'clinic') {
+      const p = R().member(state, task.patient);
+      const pn = p ? R().name(p.id) : '';
+      if (!p) summary = '치료받던 사람이 없다';
+      else if (!done) summary = task.type === 'treat' ? `${pn} 치료를 멈췄다 (쓴 약은 돌아오지 않는다)` : `${pn}: 마치지 못했다`;
+      else if (task.type === 'treat') {
+        const before = p.hp;
+        p.hp = Math.min(100, p.hp + (task.hpGain || C().treat.hp));
+        summary = `${pn} HP ${Math.round(before)} → ${Math.round(p.hp)}`;
+      } else if (task.type === 'firstaid') {
+        if (p.bleed) { p.bleed.temp = true; summary = `${pn}: 상처를 묶었다 (출혈 시간당 HP ${C().injury.bleedHpPerHour} → ${C().injury.bleedTempHpPerHour}). 약으로 치료해야 멈춘다`; }
+        else summary = `${pn}: 피는 이미 멈춰 있었다`;
+      } else if (task.type === 'care') {
+        p.lastCare = state.minute;
+        if (p.bleed && !p.bleed.temp) summary = `${pn}: 처치하지 않은 출혈 때문에 회복하지 못했다`;
+        else { const before = p.hp; p.hp = Math.min(100, p.hp + C().treat.careHp); summary = `${pn} HP ${Math.round(before)} → ${Math.round(p.hp)}`; }
+      } else if (task.type === 'clinic') {
+        const before = p.hp;
+        p.hp = Math.min(100, p.hp + C().clinic.hp);
+        const fixed = [task.stoppedBleed || p.bleed ? '출혈' : '', p.sprain ? '염좌' : ''].filter(Boolean);
+        p.bleed = null; p.sprain = null;
+        summary = `${pn} HP ${Math.round(before)} → ${Math.round(p.hp)}${fixed.length ? ` · ${fixed.join('·')}를 고쳤다` : ''}`;
+      }
+      important = true;
+    }
 
     // 면담·검사: 결과는 사실과 단서로만 (판단은 플레이어)
     if (DEF[task.type].person && done) {
@@ -741,15 +949,20 @@ LS.Tasks = (function () {
     }
     if (DEF[task.type].timed) return Math.max(0, task.endAt - m);
     const ms = members(state, task);
-    return Math.max(0, (task.workTotal - task.workDone) / speedOf(task.type, ms));
+    return Math.max(0, (task.workTotal - task.workDone) / speedOf(task.type, workers(state, task)));
   }
 
   function labelFor(state, m) {
+    const t = m.task ? find(state, m.task) : null;
+    // 치료는 달리는 중에도 보여 준다
+    if (t && t.patient && (DEF[t.type].patient || t.type === 'clinic')) {
+      const left = R().hoursLabel(eta(state, t));
+      return t.patient === m.id ? `${DEF[t.type].label} 받는 중 · ${left} 남음` : `${taskTitle(state, t)} · ${left} 남음`;
+    }
     if (state.travel) {
       if (state.travel.driverId === m.id) return '운전 중';
       return LS.Travel.restKind(state, m.id) === 'bedMoving' ? '침상 휴식 (이동 중)' : '좌석 휴식 (이동 중)';
     }
-    const t = m.task ? find(state, m.task) : null;
     if (t && t.type === 'shelter') return `${spotLabel(state, t)} · ${PHASE[t.phase]}${t.phase === 'hold' ? '' : ' · ' + R().hoursLabel(Math.max(0, t.phaseEnd - state.minute))}`;
     if (t) return `${taskTitle(state, t)} · ${R().hoursLabel(eta(state, t))} 남음`;
     return m.energy < C().energy.seatRest.cap ? '좌석 휴식 (버스 안)' : '대기 (버스 안)';
@@ -763,6 +976,9 @@ LS.Tasks = (function () {
     if (d.outside) return t.type === 'shelter' && t.phase === 'sleep' ? 'zZ 밖' : '밖';
     if (t.type === 'watch') return '경계';
     if (d.isSleep) return 'zZ';
+    if (d.patient) return '치료';
+    if (t.type === 'strike') return '불만';
+    if (d.install) return '설치';
     return '대화';
   }
 

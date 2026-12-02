@@ -12,6 +12,9 @@ LS.Panel = (function () {
   const hours = {};          // 작업 키 → 휴식·수면 시간
   const clearSleep = {};     // 건물 id → 좀비를 처리한 뒤 그대로 잘지
   let driverSel = null;
+  let facOpen = null;        // 설비 패널: 펼친 설치('i:<id>') 또는 철거('r:<칸>')
+  let facMode = 'save';      // 정비원이 설치할 때: save 부품 1 절약 | fast 시간 25% 단축
+  let radioKind = 'road';    // 통신 공간: road | supply | refuge
 
   function init(s) { state = s; bind(); }
 
@@ -35,17 +38,22 @@ LS.Panel = (function () {
 
   // 이 일을 지금 못 하는 이유 (있으면 선택지에서 빼고 '제외' 줄에만 보여준다)
   function excludeReason(type, m, key) {
-    if (m.task) return '작업 중';
     const d = LS.Tasks.DEF[type];
+    const patientId = d.patient && key ? key.split(':')[1] : null;   // 치료: 'treat:<치료받을 사람>'
+    if (patientId && m.id === patientId) return '치료받을 사람';
+    if (m.task) return '작업 중';
+    if (state.travel && state.travel.driverId === m.id) return '운전 중';
     const fights = key && key.indexOf('clear:') === 0;   // 잠자리 건물 안의 좀비 처리는 싸울 수 있어야 한다
-    if (m.temp && (!d.isSleep || fights)) return '동행';
-    if (LS.CHARACTERS[m.id].child && (!d.isSleep || fights)) return '아이';
-    const inf = R().infectionStage(state, m);
-    if (inf === '악화' && !d.isSleep) return '감염 악화';
-    if (fights && !R().canHeavy(state, m)) return m.energy <= LS.CONFIG.energy.heavyMin ? '기력 30 이하' : '싸울 수 없음';
-    if (fights && !R().canOutside(state, m)) return R().isPoisoned(state, m) ? '식중독' : inf ? '감염' : 'HP 낮음';
-    if (d.heavy && !R().canHeavy(state, m)) return m.energy <= LS.CONFIG.energy.heavyMin ? '기력 30 이하' : 'HP 낮음';
-    if (d.outside && !d.noWork && !R().canOutside(state, m)) return R().isPoisoned(state, m) ? '식중독' : inf === '발열' ? '감염 발열' : 'HP 낮음';
+    const work = !d.isSleep && !d.selfPatient;          // 일을 맡는가 (잠·진료소 치료는 일이 아니다)
+    if (m.temp && (work || fights)) return '동행';
+    if (LS.CHARACTERS[m.id].child && (work || fights)) return '아이';
+    if (type === 'clinic' && !m.bleed && !m.sprain && m.hp >= 100) return '다친 데 없음';
+    if (work && !R().canWork(state, m)) return R().bodyBlock(state, m, 'work');
+    if (fights && !R().canHeavy(state, m)) return R().bodyBlock(state, m, 'heavy') || '싸울 수 없음';
+    if (fights && !R().canOutside(state, m)) return R().bodyBlock(state, m, 'outside') || '싸울 수 없음';
+    if (d.heavy && !R().canHeavy(state, m)) return R().bodyBlock(state, m, 'heavy') || 'HP 낮음';
+    if (d.outside && !d.noWork && !R().canOutside(state, m)) return R().bodyBlock(state, m, 'outside') || 'HP 낮음';
+    if (type === 'treat' && state.travel && !LS.Medical.isNurse(m)) return '달리는 중엔 간호사만';
     return '';
   }
 
@@ -65,6 +73,7 @@ LS.Panel = (function () {
   function maxFor(type) {
     const d = LS.Tasks.DEF[type];
     if (type === 'sleep_bed') return bedsLeft();
+    if (type === 'labor') return LS.ANTIDOTE.laborCrewMax;
     return d.multi ? state.crew.length : d.crew;
   }
 
@@ -77,6 +86,14 @@ LS.Panel = (function () {
       return (sick.length ? sick : ok.filter(tired).sort((a, b) => a.energy - b.energy)).slice(0, max).map((m) => m.id);
     }
     if (type === 'lodge') return ok.map((m) => m.id);   // 대피소 숙박: 기본은 모두
+    // 치료: 간호사가 있으면 간호사, 없으면 기력이 가장 많은 사람
+    if (LS.Tasks.DEF[type].patient) {
+      const nurse = ok.find((m) => LS.Medical.isNurse(m));
+      const pick = nurse || ok.slice().sort((a, b) => b.energy - a.energy)[0];
+      return pick ? [pick.id] : [];
+    }
+    // 진료소 치료: 출혈 → 염좌 → HP 낮은 사람 순
+    if (type === 'clinic') return ok.slice().sort((a, b) => (!!b.bleed - !!a.bleed) || (!!b.sprain - !!a.sprain) || (a.hp - b.hp)).slice(0, 1).map((m) => m.id);
     if (type === 'watch') return ok.slice().sort((a, b) => b.energy - a.energy).slice(0, 2).map((m) => m.id);
     if (key && key.indexOf('clear:') === 0) return ok.slice().sort((a, b) => b.energy - a.energy).map((m) => m.id);   // 처리는 갈 수 있는 사람 모두
 
@@ -147,11 +164,16 @@ LS.Panel = (function () {
       if (p.minutes) info.push(`소요 약 ${hoursLabel(p.minutes)}`);
       if (p.drain) info.push(`기력 -${p.drain}/인`);
       if (p.mistake != null) info.push(`실수 확률 ${Math.round(p.mistake * 100)}%`);
+      if (p.hpGain) info.push(`<b>HP +${p.hpGain}</b>`);
+      if (p.meds) info.push(`의약품 -${p.meds}`);
+      if (p.cost) info.push(esc(LS.Factions.costText(p.cost)));
+      if (p.parts != null) info.push(`부품 -${p.parts}`);
+      if (p.note) info.push(esc(p.note));
     }
     let sub = opts.sub || '';
     if (type === 'shelter' && opts.needCheck) sub = p.checker ? `<div class="act-sub">확인·바리케이드: ${esc(R().name(p.checker.id))} <small>(고른 사람 중 기력이 가장 많은 사람${(sel[key] || []).length === 1 ? ' · 혼자 가면 안에 좀비가 있을 때 돌아온다' : ''})</small></div>` : '';
     const warn = !p.reason && LS.Tasks.wouldEmptyBus(state, type, sel[key]) ? '<div class="act-warn">모두 밖으로 나가요. 버스가 비고 엔진이 꺼져요.</div>' : '';
-    const need = d.multi ? (type === 'sleep_bed' ? `침상 ${max}개` : `${d.crew}명 이상`) : d.crew + '명';
+    const need = type === 'labor' ? `1~${LS.ANTIDOTE.laborCrewMax}명` : d.multi ? (type === 'sleep_bed' ? `침상 ${max}개` : `${d.crew}명 이상`) : d.crew + '명';
     const help = opts.help || d.help;
     return `<div class="act"><div class="act-head"><b>${esc(title)}</b><span>${need}</span></div>` +
       (help ? `<div class="act-help">${esc(help)}</div>` : '') +
@@ -160,7 +182,7 @@ LS.Panel = (function () {
       (info.length ? `<div class="act-info">${info.join(' · ')}</div>` : '') + warn +
       (p.reason ? `<div class="act-reason">${esc(p.reason)}</div>` : '') +
       `<button class="act-go" data-act="start" data-key="${esc(key)}" data-type="${type}"` +
-      `${opts.spotId ? ` data-spot="${opts.spotId}"` : ''}${opts.routeKey ? ` data-route="${opts.routeKey}"` : ''}${opts.clear ? ' data-clear="1"' : ''}${opts.person ? ` data-person="${opts.person}"` : ''}${opts.purpose ? ` data-purpose="${opts.purpose}"` : ''} ${p.reason ? 'disabled' : ''}>시작</button></div>`;
+      `${opts.spotId ? ` data-spot="${opts.spotId}"` : ''}${opts.routeKey ? ` data-route="${opts.routeKey}"` : ''}${opts.clear ? ' data-clear="1"' : ''}${opts.person ? ` data-person="${opts.person}"` : ''}${opts.purpose ? ` data-purpose="${opts.purpose}"` : ''}${opts.patient ? ` data-patient="${opts.patient}"` : ''}${opts.facility ? ` data-facility="${opts.facility}"` : ''}${opts.slot != null ? ` data-slot="${opts.slot}"` : ''}${opts.mode ? ` data-mode="${opts.mode}"` : ''} ${p.reason ? 'disabled' : ''}>시작</button></div>`;
   }
 
   function runningTasks(filter) {
@@ -185,8 +207,12 @@ LS.Panel = (function () {
     const stage = R().mentalStage(m.mental);
     const cls = stage === '안정' ? '' : stage === '동요' ? 'shaken' : 'broken';
     const inf = m.infectionHidden ? null : R().infectionStage(state, m);   // 숨긴 물림은 발열 전까지 안 보인다
-    const status = inf ? `감염 · ${inf} (전환까지 ${hoursLabel(Math.max(0, R().infectionLeft(state, m)))}${m.pause && state.minute < m.pause.to ? ' · 억제제로 멈춤' : ''})${m.isolated ? ' · 격리 좌석' : ''}`
-      : R().isPoisoned(state, m) ? `식중독 (${hoursLabel(m.poisonUntil - state.minute)} 남음)` : m.status;
+    const statusParts = [
+      inf ? `감염 · ${inf} (전환까지 ${hoursLabel(Math.max(0, R().infectionLeft(state, m)))}${m.pause && state.minute < m.pause.to ? ' · 억제제로 멈춤' : ''})${m.isolated ? ' · 격리 좌석' : ''}` : '',
+      R().isPoisoned(state, m) ? `식중독 (${hoursLabel(m.poisonUntil - state.minute)} 남음)` : '',
+      LS.Medical.statusText(state, m)
+    ].filter(Boolean);
+    const status = statusParts.length ? statusParts.join(' · ') : m.status;
     return `<div class="det-head"><img src="${LS.ASSETS.portraits[id]}" alt=""><div><div class="det-name">${esc(c.name)}</div><div class="det-role">${esc(c.role)}</div></div></div>` +
       stat('HP', m.hp, 100, 'hp') + stat('기력', m.energy, 100, 'energy') +
       `<div class="stat"><div class="stat-row"><span>정신력</span><span class="mental-tag ${cls}">${stage}</span></div></div>` +
@@ -196,13 +222,67 @@ LS.Panel = (function () {
       `<div class="stat"><div class="stat-row"><span>운전</span><span class="v">${R().canDrive(state, m) ? '가능' : (c.canDrive ? '지금은 불가 (' + R().driveBlockReason(state, m) + ')' : '불가')}</span></div></div>` +
       (c.faction ? `<div class="stat"><div class="stat-row"><span>소속</span><span class="v">${esc(LS.FACTIONS[c.faction].name)}</span></div></div>` : '') +
       (m.task ? `<button class="mini" data-act="abort" data-task="${m.task}">이 작업 중단</button>` : '') +
+      treatBlocks(m) +
       (c.perks
         ? (c.perks.length ? '<div class="act-sub">할 수 있는 것</div><ul class="det-traits">' + c.perks.map((t) => `<li>${esc(t)}</li>`).join('') + '</ul>' : '') +
           (c.costs && c.costs.length ? '<div class="act-sub">조건·제약</div><ul class="det-traits costs">' + c.costs.map((t) => `<li>${esc(t)}</li>`).join('') + '</ul>' : '')
         : `<ul class="det-traits">${c.traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`) +
-      (inf && !m.suppressed && state.resources.suppressant > 0 ? `<button class="mini" data-act="suppress" data-id="${id}">억제제 쓰기 (감염 48시간 멈춤 · ${state.resources.suppressant}개 있음)</button>` : '') +
+      (inf && state.resources.antidote > 0 ? `<button class="mini" data-act="antidote" data-id="${id}">해독제 쓰기 (완치 · ${state.resources.antidote}개 있음)</button>` : '') +
+      (inf && !m.suppressed && state.resources.suppressant > 0 ? `<button class="mini" data-act="suppress" data-id="${id}">억제제 쓰기 (감염 ${LS.Medical.suppPotencyH(state)}시간 멈춤 · ${state.resources.suppressant}개 · ${LS.Medical.suppText(state)})</button>` : '') +
       (id !== 'yoon_jaeha' && !state.travel && !state.dialogOpen
         ? `<button class="mini drop-btn" data-act="drop" data-id="${id}">내리게 하기</button><div class="pn-info dim">${esc(LS.Factions.dropText(LS.Factions.dropKind(state, id).kind))}</div>` : '');
+  }
+
+  // ---------- 해독제 (12장, 6단계): 의료 대피소·군 연락망 거점 ----------
+  function antidoteBlock(id) {
+    const M = LS.Medical;
+    if (!M.adSource(id)) return '';
+    const t = M.adTerms(state, id);
+    const stock = M.adStock(state, id);
+    const a = M.adState(state, id);
+    const F = LS.Factions;
+    let html = `<div class="act"><div class="act-head"><b>해독제</b><span>남은 ${stock}개 · 교환만</span></div>` +
+      `<div class="act-help">감염을 완치해요. 물자나 일손과 바꿔요. ${esc(t.text)}.</div>`;
+    if (a.debt) html += `<div class="act-reason">먼저 받은 해독제 값: 일손 ${hoursLabel(M.laborLeft(state, id))} 남음 — 다 하지 않고 떠나면 평판 ${LS.ANTIDOTE.debtBreakRep}</div>`;
+    const blk = M.adBlock(state, id);
+    if (blk && !a.debt) return html + `<div class="act-reason">${esc(blk)}</div></div>`;
+    if (!blk) {
+      html += `<div class="trade-row"><span>${esc(F.costText(t.goods))} → <b>해독제 1개</b><small>평판 1점당 5% 할인/할증</small></span>` +
+        `<button class="mini" data-act="ad-buy" data-id="${id}" ${F.canPay(state, t.goods) ? '' : 'disabled'}>${F.canPay(state, t.goods) ? '바꾸기' : '모자람'}</button></div>`;
+      if (t.prepay && !a.debt) html += `<div class="trade-row"><span>먼저 받고 일손으로 갚기<small>신뢰라서 먼저 내줘요 · 떠나기 전에 일손 ${LS.ANTIDOTE.laborMin / 60}시간</small></span><button class="mini" data-act="ad-credit" data-id="${id}">먼저 받기</button></div>`;
+    }
+    html += '</div>';
+    html += runningTasks((x) => x.type === 'labor' && x.locId === id);
+    if (!M.laborBlock(state, id) && !state.tasks.some((x) => x.type === 'labor')) {
+      const left = M.laborLeft(state, id);
+      html += actionBlock('labor:' + id, 'labor', `${a.debt ? '해독제 값 갚기' : '일손으로 해독제 받기'} (남은 ${hoursLabel(left)}어치)`,
+        { help: `${LS.Tasks.DEF.labor.help}${a.labor ? ` 지금까지 ${hoursLabel(a.labor)} 했어요.` : ''}` });
+    }
+    return html;
+  }
+
+  // ---------- 치료 (11장, 6단계): 동료 패널 안에서 돌볼 사람을 고른다 ----------
+  function treatHelp() {
+    const T = LS.CONFIG.treat;
+    const inf = LS.Medical.hasFacility(state, 'infirmary');
+    return `의약품을 쓰는 순간 피가 멈추고, 끝나면 HP가 올라요: 보통 +${T.hp}, 간호사 +${T.nurseHp}. ` +
+      (inf ? `간이 의무실이 돌아가면(엔진 켬) ${T.infirmaryMinutes}분, 아니면 ${T.minutes / 60}시간. ` : `${T.minutes / 60}시간 걸려요. `) +
+      '중간에 멈추면 약은 돌아오지 않아요.' + (state.travel ? ' 달리는 중에는 간호사 + 간이 의무실이 있어야 해요.' : '');
+  }
+
+  function treatBlocks(m) {
+    const id = m.id;
+    if (!(m.hp < 100 || m.bleed || m.sprain)) return '';
+    let html = '<div class="act-sub">치료</div>';
+    const inTreat = state.tasks.find((t) => t.patient === id);
+    if (inTreat) return html + runningTasks((t) => t === inTreat);
+    if (m.task) return html + '<div class="pn-info dim">다른 일을 하는 중이에요. 치료하려면 먼저 그 일을 중단하세요.</div>';
+    if (state.travel && state.travel.driverId === id) return html + '<div class="pn-info dim">운전 중이에요. 교대하거나 멈춘 뒤 치료하세요.</div>';
+    if (m.bleed && !m.bleed.temp) html += actionBlock('firstaid:' + id, 'firstaid', '임시 출혈 처치 (30분 · 약 없이)', { patient: id });
+    if (m.hp < 100 || m.bleed) html += actionBlock('treat:' + id, 'treat', `약으로 치료 (의약품 ${LS.CONFIG.treat.meds}회분 · 지금 ${state.resources.meds}회분)`, { patient: id, help: treatHelp() });
+    if (!state.travel && m.hp < 100) html += actionBlock('care:' + id, 'care', '약 없이 간병 (8시간)', { patient: id });
+    if (m.sprain) html += `<div class="pn-info dim">염좌는 약으로 낫지 않아요. 누워서(침상·잠자리·치료받는 동안) 모두 ${LS.CONFIG.injury.sprainRestMin / 60}시간 쉬거나 진료소에서 치료받으면 나아요.</div>`;
+    return html;
   }
 
   // 사과 (19장): 집단당 한 번, 부품 2개 또는 식량 10인분으로 평판 +1
@@ -243,6 +323,15 @@ LS.Panel = (function () {
       return `<div class="trade-row"><span>${esc(F.costText(cost))} → <b>${esc(F.costText(tr.give))}</b><small>${esc(tr.text)}</small></span>` +
         `<button class="mini" data-act="trade" data-id="${tr.id}" ${ok ? '' : 'disabled'}>${ok ? '바꾸기' : '모자람'}</button></div>`;
     }).join('') + '</div>';
+    html += antidoteBlock(id);   // 해독제 (12장)
+    // 진료소 치료 (의료 네트워크 대피소 · 04장 '치료') [임시 대가]
+    const cc = LS.Medical.clinicCost(state);
+    if (cc) {
+      html += runningTasks((t) => t.type === 'clinic' && t.locId === id);
+      html += state.crew.some((m) => m.bleed || m.sprain || m.hp < 100)
+        ? actionBlock('clinic', 'clinic', `진료소 치료 (2시간)`, { help: `${LS.Tasks.DEF.clinic.help} 대가: ${F.costText(cc)} (평판 1점당 5% 할인/할증).` })
+        : '<div class="act"><div class="act-head"><b>진료소 치료</b></div><div class="pn-info dim">다친 사람이 없어요.</div></div>';
+    }
     // 작은 도움 (참조 A: 평판 +1)
     const hb = F.helpBlock(state, id);
     html += `<div class="act"><div class="act-head"><b>작은 도움</b><span>평판 +1 · 하루 한 번</span></div>` +
@@ -284,13 +373,13 @@ LS.Panel = (function () {
     const c = F.cpAt(state);
     if (!def || !c) return null;
     let html = `<div class="pn-title">${esc(def.name)}</div><div class="pn-sub">${esc(LS.FACTIONS[def.faction].name)} · ${esc(R().name(def.host))} 중사</div>`;
-    if (c.passed) return html + `<div class="pn-safety ok">통과했다 · 지도에서 공항 대피 접수대로 출발할 수 있다</div>`;
+    if (c.passed) return html + `<div class="pn-safety ok">통과했다 · 지도에서 공항 대피 접수대로 출발할 수 있다</div>` + antidoteBlock(state.locationId);
     if (c.queuedAt != null) html += `<div class="pn-safety ok">줄을 섰다 · ${LS.Clock.fullLabel(c.readyAt)}에 차례 (약 ${hoursLabel(Math.max(0, c.readyAt - state.minute))} 남음)</div><div class="pn-info dim">[기다리기]로 시간을 보내면 차례가 온다. 검문소 앞은 군이 지켜서 무리가 오지 않는다.</div>`;
     else html += '<div class="pn-info">접수대로 가려면 검문을 거쳐야 한다. 줄을 서거나, 물자를 내거나, 군 연락망과 연이 있어야 한다.</div>';
     html += `<div class="pn-info dim">접수 마감까지 ${esc(LS.Clock.remainingLabel(state.minute))}</div>`;
     const ch = F.checkpointChoices(state);
     html += '<div class="siege-acts">' + ch.map((x, i) => `<button class="act-go" data-act="cpchoice" data-i="${i}" ${x.disabled ? 'disabled' : ''}>${esc(x.label)}<small>${esc(x.desc || '')}</small></button>`).join('') + '</div>';
-    return html;
+    return html + antidoteBlock(state.locationId);   // 군 연락망의 해독제 [임시: 군부대 지역이 열리기 전까지 검문소에]
   }
 
   // ---------- 통행료 바리케이드 (23장 ⑥) ----------
@@ -328,7 +417,7 @@ LS.Panel = (function () {
     const nU = act.filter((r) => r.kind === 'urgent').length;
     let html = `<div class="pn-title">부탁 목록</div><div class="pn-sub">일반 ${nN}/${RR.maxNormal} · 급한 용무 ${nU}/${RR.maxUrgent}</div>`;
     const contact = Q.canContact(state);
-    html += `<div class="pn-info dim">${contact ? '여기 대피소 무전으로 연락할 수 있어요: 기한 연장(1번, 기한이 1/3 넘게 남았을 때) · 포기 알림.' : '기한 연장·포기 알림은 대피소 무전으로 할 수 있어요.'}</div>`;
+    html += `<div class="pn-info dim">${contact ? '지금 연락할 수 있어요 (대피소 무전 또는 버스 통신 공간): 기한 연장(1번, 기한이 1/3 넘게 남았을 때) · 포기 알림.' : '기한 연장·포기 알림은 대피소 무전이나 버스의 통신 공간(엔진 켬)으로 할 수 있어요.'}</div>`;
     if (!act.length) html += '<div class="pn-info">맡은 부탁이 없어요. 동료나 대피소 사람이 부탁을 꺼내면 여기에 쌓여요.</div>';
     const pname = (r) => LS.ENCOUNTERS[r.enc].who.map((x) => R().name(x)).join('·');
     act.forEach((r) => {
@@ -366,7 +455,12 @@ LS.Panel = (function () {
   function buildTies() {
     const F = LS.Factions;
     let html = '<div class="pn-title">연줄 · 기록</div><div class="pn-sub">리더 신뢰와 외부 집단 평판</div>';
-    html += `<div class="act"><div class="act-head"><b>리더 신뢰 ${state.trust} / 100</b><span>일행 공통</span></div><div class="act-help">${esc(F.trustStage(state.trust).text)}</div></div>`;
+    const ls = LS.Leader.summary(state);
+    html += `<div class="act"><div class="act-head"><b>리더 신뢰 ${state.trust} / 100</b><span>일행 공통</span></div><div class="act-help">${esc(F.trustStage(state.trust).text)}</div>` +
+      `<div class="pn-rows"><div>지금 반응: ${esc(ls.rule)}</div>` +
+      `<div>쌓인 불만: ${ls.grieved.length ? esc(ls.grieved.join(" · ")) : "없음"}</div>` +
+      (ls.restPromise ? `<div>휴식 약속: ${LS.Clock.fullLabel(ls.restPromise)}까지 밖 힘든 일을 시키지 않기로 했다</div>` : "") +
+      `<div>신뢰를 올리는 법: 대장이 직접 힘든 일에 나서기 (+2, 하루 +4까지) · 약속 지키기 · 공정하게 나누기</div></div></div>`;
     Object.keys(LS.FACTIONS).forEach((k) => {
       const f = LS.FACTIONS[k];
       const v = F.rep(state, k);
@@ -592,6 +686,61 @@ LS.Panel = (function () {
     return html;
   }
 
+  // ---------- 설비·개조 (13장, 6단계) ----------
+  function buildFacilities() {
+    const B = LS.Bus;
+    const b = state.bus;
+    let html = `<div class="pn-title">설비 · 개조</div><div class="pn-sub">${esc(B.summary(state))}</div>`;
+    html += `<div class="pn-info dim">설비 칸은 ${b.facilities.length}개(좌석 복구 포함)이고 같은 설비는 하나만 달 수 있어요. ⚡ 표시는 엔진을 켜야 돌아가요. 설치는 버스 안에서 1명이 하고, 부품은 시작할 때 써요. 중간에 멈추면 진척이 남아서 부품 없이 이어 할 수 있어요.</div>`;
+    if (state.travel) html += '<div class="pn-info">달리는 중에는 설치·철거를 할 수 없어요.</div>';
+    html += runningTasks((t) => t.type === 'install' || t.type === 'uninstall' || t.type === 'radio');
+    // 달린 설비
+    html += '<div class="act"><div class="act-head"><b>달린 설비</b><span>철거 2시간 · 쓴 부품의 절반</span></div>' + b.facilities.map((f, i) => {
+      if (!f) return '<div class="trade-row"><span><small>빈 칸</small></span></div>';
+      const d = LS.FACILITIES[f.id];
+      const pw = f.power ? (b.engineOn ? ' · ⚡ 돌아가는 중' : ' · ⚡ 엔진 꺼짐') : '';
+      const effect = f.partsPaid == null && f.id === 'beds' ? '환자용 침상 1개 (처음부터 달려 있다)' : (d ? d.effect : '');
+      return `<div class="trade-row"><span><b>${esc(f.name)}</b><small>${esc(effect)}${pw}</small></span>` +
+        `<button class="mini" data-act="fac-open" data-v="r:${i}">${facOpen === 'r:' + i ? '닫기' : '철거'}</button></div>`;
+    }).join('') + '</div>';
+    if (facOpen && facOpen.indexOf('r:') === 0) {
+      const slot = Number(facOpen.slice(2));
+      const f = b.facilities[slot];
+      if (f) html += actionBlock('uninstall', 'uninstall', `${f.name} 철거 (2시간)`, { slot, help: `칸을 비우고 부품 ${B.refundOf(f)}개를 돌려받아요 (쓴 부품의 절반, 내림). 효과는 사라져요.` });
+    }
+    // 달 수 있는 설비
+    const ids = Object.keys(LS.FACILITIES).concat(Object.keys(LS.BUS_UPGRADES));
+    html += '<div class="act"><div class="act-head"><b>설치할 수 있는 것</b><span>부품 ' + state.resources.parts + '개 있음</span></div>' + ids.map((id) => {
+      const d = B.def(id);
+      if (B.done(state, id)) return '';
+      const p = B.pending(state, id);
+      const tag = B.isUpgrade(id) ? '칸 안 씀 · 한 번만' : `부품 ${d.parts} · ${hoursLabel(d.minutes)}${d.power ? ' · ⚡' : ''}`;
+      return `<div class="trade-row"><span><b>${esc(d.name)}</b> <small>${esc(tag)}${p ? ' · 하던 중' : ''}</small><small>${esc(d.effect)}</small></span>` +
+        `<button class="mini" data-act="fac-open" data-v="i:${id}">${facOpen === 'i:' + id ? '닫기' : '설치'}</button></div>`;
+    }).join('') + '</div>';
+    if (facOpen && facOpen.indexOf('i:') === 0) {
+      const id = facOpen.slice(2);
+      const d = B.def(id);
+      if (d && !B.done(state, id)) {
+        const key = 'install:' + id;
+        const who = R().member(state, (sel[key] || [])[0]);
+        const mech = B.isMechanic(who) && !B.pending(state, id);
+        const modeRow = mech ? '<div class="hours">정비원: ' +
+          (B.canMechSave(id) ? `<button class="mini ${facMode === 'save' ? 'on' : ''}" data-act="fac-mode" data-v="save">부품 1개 아끼기</button>` : '') +
+          `<button class="mini ${facMode === 'fast' || !B.canMechSave(id) ? 'on' : ''}" data-act="fac-mode" data-v="fast">시간 25% 줄이기</button></div>` : '';
+        html += actionBlock(key, 'install', `${d.name} ${B.isUpgrade(id) ? '작업' : '설치'}`, { facility: id, mode: mech ? facMode : null, help: d.effect, sub: modeRow });
+      }
+    }
+    // 통신 공간
+    if (B.has(state, 'radio')) {
+      const K = B.RADIO_KIND;
+      html += '<div class="act-sub">통신 공간</div><div class="hours">' + Object.keys(K).map((k) =>
+        `<button class="mini ${radioKind === k ? 'on' : ''}" data-act="radio-kind" data-v="${k}">${esc(K[k].label)}</button>`).join('') + '</div>';
+      html += actionBlock('radio', 'radio', '통신 확인 (1시간)', { purpose: radioKind, help: `${K[radioKind].help}. 엔진이 켜져 있어야 해요.` });
+    }
+    return html;
+  }
+
   // ---------- 버스 정비 ----------
   function buildRepair() {
     const b = state.bus;
@@ -600,7 +749,9 @@ LS.Panel = (function () {
     html += `<div class="pn-rows"><div>내구도 ${b.durability} / ${b.maxDurability}${b.durability <= 0 ? ' · <b class="warn-text">멈춤: 정비해야 움직일 수 있다</b>' : ''}</div><div>부품 ${state.resources.parts}개 (수리 1번에 ${RP.parts}개)</div></div>`;
     html += '<div class="pn-info dim">포위되면 내구도가 시간마다 깎여요. 0이 되면 무리가 안으로 들어오고 버스가 멈춰요.</div>';
     html += runningTasks((t) => t.type === 'repair');
-    html += actionBlock('repair', 'repair', `기본 수리 (내구도 +${RP.amount})`);
+    const wb = LS.Bus.on(state, 'workbench');
+    if (LS.Bus.has(state, 'workbench')) html += `<div class="pn-info">정비 작업대: ${wb ? '돌아가는 중 · 수리 +20' : '엔진을 켜면 수리 +20'}</div>`;
+    html += actionBlock('repair', 'repair', `기본 수리 (내구도 +${wb ? LS.FACILITY_RULES.workbenchRepair : RP.amount})`, { help: `부품 ${RP.parts}개로 버스를 손봐요. 3시간. 정비원(오태석)이 하면 +5 더. 부품은 시작할 때 써요.` });
     return html;
   }
 
@@ -610,7 +761,7 @@ LS.Panel = (function () {
     if (!s) return null;
     const S = LS.Zombie.sizeOf(s.size);
     let html = `<div class="pn-title">포위</div><div class="pn-sub">${esc(S.label)} ${s.count}마리</div>`;
-    html += `<div class="pn-safety bad">남은 ${hoursLabel(Math.max(0, s.endsAt - state.minute))} · 내구도 -${S.dmg}/시간 (지금 ${state.bus.durability})</div>`;
+    html += `<div class="pn-safety bad">남은 ${hoursLabel(Math.max(0, s.endsAt - state.minute))} · 내구도 -${LS.Zombie.dmgRate(state, S)}/시간 (지금 ${state.bus.durability})</div>`;
     html += '<div class="pn-info">버스 안 사람은 내구도가 0이 되기 전에는 물리지 않아요. 포위 중에는 밖에 나갈 수 없어요.</div>';
     html += '<div class="siege-acts">' + LS.Zombie.siegeChoices(state).map((c, i) =>
       `<button class="act-go" data-act="siege" data-i="${i}" ${c.disabled ? 'disabled' : ''}>${esc(c.label)}<small>${esc(c.desc || '')}</small></button>`).join('') + '</div>';
@@ -658,7 +809,7 @@ LS.Panel = (function () {
     return html;
   }
 
-  const builders = { crew: buildCrew, spot: buildSpot, area: buildArea, route: buildRoute, bus: buildBus, meal: buildMeal, camp: buildCamp, repair: buildRepair, siege: buildSiege, person: buildPerson, ties: buildTies, requests: buildRequests };
+  const builders = { crew: buildCrew, spot: buildSpot, area: buildArea, route: buildRoute, bus: buildBus, meal: buildMeal, camp: buildCamp, repair: buildRepair, siege: buildSiege, person: buildPerson, ties: buildTies, requests: buildRequests, facilities: buildFacilities };
 
   function render() {
     const box = $('panel');
@@ -702,6 +853,9 @@ LS.Panel = (function () {
         return;
       }
       if (act === 'driver') { driverSel = b.dataset.id; render(); return; }
+      if (act === 'fac-open') { facOpen = facOpen === b.dataset.v ? null : b.dataset.v; render(); return; }
+      if (act === 'fac-mode') { facMode = b.dataset.v; render(); return; }
+      if (act === 'radio-kind') { radioKind = b.dataset.v; render(); return; }
       // 5단계 2차: 하차·대피소·바리케이드
       if (act === 'drop') {
         const back = b.dataset.back ? { kind: 'person', arg: b.dataset.back } : (current && current.kind === 'spot' ? { kind: 'spot', arg: current.arg } : null);
@@ -712,6 +866,13 @@ LS.Panel = (function () {
         const id = state.locationId;
         const res = act === 'trade' ? LS.Factions.trade(state, id, b.dataset.id) : act === 'donate' ? LS.Factions.donate(state, id) : LS.Factions.news(state, id);
         LS.UI.toast(res.error || res.text);
+        LS.UI.renderAll();
+        return;
+      }
+      if (act === 'ad-buy' || act === 'ad-credit' || act === 'antidote') {
+        const M = LS.Medical;
+        const res = act === 'ad-buy' ? M.buyAntidote(state, b.dataset.id) : act === 'ad-credit' ? M.creditAntidote(state, b.dataset.id) : M.useAntidote(state, b.dataset.id);
+        LS.UI.toast(res.error || res.text, { sticky: !res.error });
         LS.UI.renderAll();
         return;
       }
@@ -759,15 +920,30 @@ LS.Panel = (function () {
         if (b.dataset.clear) { opts.clear = true; opts.sleepAfter = !!clearSleep[b.dataset.spot]; }
         if (b.dataset.person) opts.person = b.dataset.person;
         if (b.dataset.purpose) opts.purpose = b.dataset.purpose;
-        const res = LS.Tasks.start(state, type, sel[key] || [], opts);
-        if (res.error) LS.UI.toast(res.error);
-        else if (state.guides.time && state.hints.assigned < 2) {
-          state.hints.assigned++;
-          LS.UI.toast('작업을 배정했어요. [다음 상황까지]를 누르면 가장 먼저 끝나는 작업까지 진행해요.');
+        if (b.dataset.patient) opts.patient = b.dataset.patient;
+        if (b.dataset.facility) opts.facility = b.dataset.facility;
+        if (b.dataset.slot != null) opts.slot = Number(b.dataset.slot);
+        if (b.dataset.mode) opts.mode = b.dataset.mode;
+        const ids = (sel[key] || []).slice();
+        const go = () => {
+          const res = LS.Tasks.start(state, type, ids, opts);
+          if (!res.error && LS.Tasks.DEF[type].install) facOpen = null;
+          if (res.error) LS.UI.toast(res.error);
+          else if (state.guides.time && state.hints.assigned < 2) {
+            state.hints.assigned++;
+            LS.UI.toast('작업을 배정했어요. [다음 상황까지]를 누르면 가장 먼저 끝나는 작업까지 진행해요.');
+          }
+          delete sel[key];
+          LS.UI.renderAll();
+          LS.Guide.check();   // 처음 배정했으면 시간 안내
+        };
+        // 리더 신뢰 (18장, 6단계): 지친·위험한·불공정한 배치에는 항의가 먼저 나온다. 그래도 맡기면 신뢰가 깎인다
+        const lr = LS.Leader.reaction(state, type, ids, opts);
+        if (lr && lr.protest && !LS.Tasks.validate(state, type, ids, opts)) {
+          LS.Time.handle([{ dialog: LS.Leader.protestEvent(state, lr.protest, go) }]);
+          return;
         }
-        delete sel[key];
-        LS.UI.renderAll();
-        LS.Guide.check();   // 처음 배정했으면 시간 안내
+        go();
         return;
       }
       if (act === 'abort') { LS.Time.handle(LS.Tasks.abort(state, b.dataset.task)); LS.UI.renderAll(); return; }

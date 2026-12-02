@@ -54,28 +54,52 @@ LS.Rules = (function () {
   }
 
   // 운전·정찰·파밍·정비·장애물 제거 같은 고강도 작업이 가능한가
+  // 부상 (11장, 6단계): 출혈은 작업 불가, 염좌는 운전·외부 작업·고강도 정비 불가
+  function injured(m) { return !!(m.bleed || m.sprain); }
+
   function canHeavy(state, m) {
-    return m.energy > C().energy.heavyMin && !lowHp(m) && infectionStage(state, m) !== '악화';
+    return m.energy > C().energy.heavyMin && !lowHp(m) && !injured(m) && infectionStage(state, m) !== '악화';
   }
 
-  // 밖에 나가서 하는 작업이 가능한가 (식중독이면 12시간, 감염은 발열부터 외부 작업 불가)
+  // 밖에 나가서 하는 작업이 가능한가 (식중독이면 12시간, 감염은 발열부터 외부 작업 불가, 출혈·염좌도 불가)
   function canOutside(state, m) {
     const st = infectionStage(state, m);
-    return !isPoisoned(state, m) && !lowHp(m) && st !== '발열' && st !== '악화';
+    return !isPoisoned(state, m) && !lowHp(m) && !injured(m) && st !== '발열' && st !== '악화';
   }
+
+  // 가벼운 일이라도 맡을 수 있는가 (경계·면담·대화·간병): 출혈 중이거나 HP가 너무 낮으면 못 한다
+  function canWork(state, m) { return !m.bleed && !lowHp(m) && infectionStage(state, m) !== '악화'; }
 
   function canDrive(state, m) {
     const D = C().driver;
-    return !!char(m.id).canDrive && !m.temp && m.energy > D.minEnergy && m.mental >= D.minMental && !lowHp(m) && infectionStage(state, m) !== '악화';
+    return !!char(m.id).canDrive && !m.temp && m.energy > D.minEnergy && m.mental >= D.minMental && !lowHp(m) && !injured(m) && infectionStage(state, m) !== '악화';
   }
 
   function driveBlockReason(state, m) {
     const D = C().driver;
     if (!char(m.id).canDrive) return '운전 불가';
+    if (m.bleed) return '출혈';
+    if (m.sprain) return '염좌';
     if (m.energy <= D.minEnergy) return '기력 부족';
     if (m.mental < D.minMental) return '정신력 흔들림';
     if (lowHp(m)) return 'HP 낮음';
     if (infectionStage(state, m) === '악화') return '감염 악화';
+    return '';
+  }
+
+  // 몸 상태 때문에 못 하는 이유 한 단어 (패널 '제외' 줄·안내에 쓴다)
+  function bodyBlock(state, m, need) {
+    const st = infectionStage(state, m);
+    if (m.bleed) return '출혈';
+    if (lowHp(m)) return 'HP 낮음';
+    if (st === '악화') return '감염 악화';
+    if (need === 'work') return '';
+    if (m.sprain) return '염좌';
+    if (need === 'outside' || need === 'both') {
+      if (isPoisoned(state, m)) return '식중독';
+      if (st === '발열') return '감염 발열';
+    }
+    if ((need === 'heavy' || need === 'both') && m.energy <= C().energy.heavyMin) return '기력 30 이하';
     return '';
   }
 
@@ -167,7 +191,7 @@ LS.Rules = (function () {
 
   return {
     rand, randInt, chance, pick, pickWeighted, clamp, round1,
-    member, char, name, isPoisoned, isFree, lowHp, infectionHours, infectionStage, infectionAt, infectionLeft, infectionMinAt, canHeavy, canOutside, canDrive, driveBlockReason, mentalStage,
+    member, char, name, isPoisoned, isFree, lowHp, injured, infectionHours, infectionStage, infectionAt, infectionLeft, infectionMinAt, canHeavy, canOutside, canWork, canDrive, driveBlockReason, bodyBlock, mentalStage,
     recoveryRate, speedFactor, applyRest, applyDrain,
     mistakeChance, rollOutcome, hurt, addMental, meaningfulWork, hoursLabel, josa
   };

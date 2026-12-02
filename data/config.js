@@ -148,7 +148,26 @@ LS.CONFIG = {
     poison: [{ min: 70, chance: 0 }, { min: 50, chance: 0.15 }, { min: 25, chance: 0.30 }, { min: 0, chance: 0.70 }],
     poisonHp: -10, poisonHours: 12
   },
-  medic: { poisonHoursFactor: 0.5 },   // 임시값: 간호사(이수아)가 일행에 있으면 식중독 기간 절반. 치료 시스템이 들어오기 전까지
+  // (이수아의 임시 능력 '식중독 기간 절반'은 6단계 치료가 들어오면서 뺐다. 2026-12-02)
+
+  // ---------- 부상·출혈·치료 (11장, 6단계 2026-12-02) ----------
+  injury: {
+    bleedHpPerHour: -3,       // 출혈: 처치 전 시간당 HP -3, 일을 못 한다
+    bleedTempHpPerHour: -2,   // 약 없는 임시 처치 뒤 시간당 HP -2 (출혈을 완전히 멈추지는 못한다)
+    firstAidMin: 30,          // 임시 출혈 처치: 1명 30분
+    sprainRestMin: 480,       // 염좌·심한 타박상: 누워 쉰 실제 시간 합계 8시간이면 낫는다
+    // [해석] 어떤 사고가 어떤 부상이 되는가 (기획서 07장 표는 HP 손실만 정한다)
+    accidentSprain: 0.4,      // [임시] 작업·운전 사고의 '부상'(25%) 중 염좌가 되는 비율. 나머지는 가벼운 상처
+    majorBleed: true,         // [해석] '큰 사고'(5%)는 출혈
+    zombieBleed: 0.3,         // [임시] 좀비·싸움 부상 판정 중 출혈이 되는 비율. 나머지는 가벼운 상처
+    warnHp: [30, 15]          // [임시] 출혈로 HP가 이 아래로 내려가면 시간을 멈추고 알린다
+  },
+  treat: {
+    meds: 1, minutes: 120, hp: 15, nurseHp: 20,   // 약 치료: 의약품 1회분 · 2시간 · HP +15 (간호사 +20)
+    infirmaryMinutes: 90,                          // 간이 의무실이 돌아가면 1시간 30분
+    careMin: 480, careHp: 5, careCooldownH: 24     // 약 없이 간병: 1명이 안전한 정차 장소에서 8시간 돌보면 HP +5 (24시간 1회)
+  },
+  clinic: { minutes: 120, hp: 15, food: 6 },      // [임시] 의료 거점(진료소) 치료: 2시간 · 염좌·출혈 해결 · HP +15 · 식량 6인분(평판 가격)
 
   // 수면·대화 회복 (08~09장)
   sleep: { mentalHours: 6, mentalBonus: 5, hpHours: 8, hpBonus: 5, cooldownHours: 24 },

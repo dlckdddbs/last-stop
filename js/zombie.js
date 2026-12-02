@@ -73,13 +73,13 @@ LS.Zombie = (function () {
       const sev = R().pickWeighted(C().mistake.severity);
       const driver = R().member(state, driverId);
       let acc = '큰 탈 없이 빠져나왔다';
-      if (sev === 'injury' && driver) { R().hurt(state, driver, -5, C().shock.minorInjury); acc = `${josa(R().name(driver.id), '이가')} 핸들에 부딪혔다 (HP -5)`; }
+      if (sev === 'injury' && driver) acc = `핸들에 부딪혔다 · ${LS.Medical.injure(state, driver, -5, LS.Medical.accidentKind('injury'), C().shock.minorInjury)}`;
       if (sev === 'major') {
         b.durability = Math.max(0, b.durability - 10);
         const others = state.crew.filter((m) => m.id !== driverId);
         const v = others.length ? R().pick(others) : driver;
-        if (v) R().hurt(state, v, -10, C().shock.majorInjury);
-        acc = `버스가 크게 흔들렸다 (내구도 -10${v ? `, ${R().name(v.id)} HP -10` : ''})`;
+        const hurtText = v ? LS.Medical.injure(state, v, -10, LS.Medical.accidentKind('major'), C().shock.majorInjury) : '';
+        acc = `버스가 크게 흔들렸다 (내구도 -10)${hurtText ? ' · ' + hurtText : ''}`;
       }
       LS.State.addLog(state, '포위를 뚫고 나왔다', true, 'event', `${S.label} 무리 · 내구도 -${dmg} · ${acc}`);
       toasts.push(`포위를 뚫었다! 내구도 -${dmg} · ${acc}`);
@@ -175,7 +175,11 @@ LS.Zombie = (function () {
   // ---------- 부상 판정·물림·감염 ----------
   function exposeRoll(state, m, biteP, injuryP) {
     const parts = [];
-    if (R().chance(injuryP == null ? Z().injuryChance : injuryP)) { R().hurt(state, m, Z().injuryHp, C().shock.minorInjury); parts.push(`다쳤다 (HP ${Z().injuryHp})`); }
+    if (R().chance(injuryP == null ? Z().injuryChance : injuryP)) {
+      const kind = LS.Medical.zombieKind();   // 부상 판정: 가벼운 상처 또는 출혈 (11장) [임시 비율]
+      LS.Medical.injure(state, m, Z().injuryHp, kind, C().shock.minorInjury);
+      parts.push(`다쳤다 (HP ${Z().injuryHp} · ${LS.Medical.KIND[kind].label})`);
+    }
     if (R().member(state, m.id) && R().chance(biteP)) { infect(state, m); parts.push('물렸다 — 감염'); }
     return `${R().name(m.id)}: ${parts.length ? parts.join(', ') : '무사하다'}`;
   }
@@ -260,7 +264,7 @@ LS.Zombie = (function () {
         `규모: ${sizeText(h)}`,
         `도착까지 약 ${H(h.arriveAt - state.minute)}`,
         h.night ? (h.detected ? '이미 우리를 알아챘다' : '밤: 우리를 봤는지 모른다 (지나갈 수도 있다)') : '낮: 무리는 멀리서도 본다. 버티면 포위된다',
-        `버티면 포위 ${S.siegeH}시간 · 내구도 -${S.dmg}/시간`,
+        `버티면 포위 ${S.siegeH}시간 · 내구도 -${dmgRate(state, S)}/시간`,
         '지금 떠나면 대가 없음 (1시간 넘게 움직여야 떨친다)',
         state.bus.engineOn ? '엔진이 켜져 있다: 2시간 안에서는 소리를 듣고 서두른다' : '엔진은 꺼져 있다'
       ],
@@ -323,7 +327,7 @@ LS.Zombie = (function () {
     const S = sizeOf(h.size);
     return {
       label: '버스에서 버틴다',
-      desc: `포위 ${S.siegeH}시간 · 내구도 -${S.dmg}/시간 · 버스 안 사람은 내구도가 남아 있으면 물리지 않는다`,
+      desc: `포위 ${S.siegeH}시간 · 내구도 -${dmgRate(state, S)}/시간 · 버스 안 사람은 내구도가 남아 있으면 물리지 않는다`,
       result: { lines: [{ speaker: 'narration', text: '문을 잠그고 창을 막는다. 모두 버스 안으로.' }] }
     };
   }
@@ -354,7 +358,7 @@ LS.Zombie = (function () {
       observations: [
         `규모: ${sizeText(h)} · 30분 뒤 도착`,
         h.detected ? (h.halved ? '엔진 소리를 듣고 우리를 알아챘다' : forced ? '이번에는 들킨다' : night ? '이미 우리를 알아챘다' : '이미 우리를 알아챘다 (낮에는 멀리서도 본다)') : '아직 우리를 알아채지 못했다',
-        `버티면 포위 ${S.siegeH}시간 · 내구도 -${S.dmg}/시간 (지금 ${state.bus.durability})`,
+        `버티면 포위 ${S.siegeH}시간 · 내구도 -${dmgRate(state, S)}/시간 (지금 ${state.bus.durability})`,
         night ? `밤에 지금 떠나면 내구도 -${Z().nightLeaveDurability}` : '지금 떠나면 대가 없음',
         out.length ? `밖에서 일하던 사람은 떠날 때 불러들인다 (${out.map((t) => LS.Tasks.taskTitle(state, t)).join(', ')})` : '모두 버스 근처에 있다',
         forced ? '지난번에 숨어서 넘겼다: 이번에는 확정 발각 (숨기·미끼 소용없음)' : ''
@@ -413,7 +417,7 @@ LS.Zombie = (function () {
     zz.siege = { size: h.size, count: h.count, startedAt: state.minute, endsAt: state.minute + S.siegeH * 60, acc: 0, baitUsed: false, breached: false };
     if (S.siegeH >= 3) busCrew(state).forEach((m) => R().addMental(m, Z().siegeMental));   // 중·대규모 포위를 겪은 사람
     const ev = siegeEvent(state, notes, surprised);
-    ev.logDetail = `${sizeText(h)} · ${S.siegeH}시간 · 내구도 -${S.dmg}/시간${notes.length ? ' · ' + notes.join(' · ') : ''}`;
+    ev.logDetail = `${sizeText(h)} · ${S.siegeH}시간 · 내구도 -${dmgRate(state, S)}/시간${notes.length ? ' · ' + notes.join(' · ') : ''}`;
     out.push({ dialog: ev });
   }
 
@@ -424,7 +428,7 @@ LS.Zombie = (function () {
     const driverOk = busCrew(state).some((m) => R().canDrive(state, m));
     const breakBlock = state.bus.durability <= 0 ? '버스가 멈췄다 (내구도 0)' : !driverOk ? '운전할 수 있는 사람이 없다' : state.resources.fuel <= 0 ? '연료가 없다' : '';
     return [
-      { label: '버틴다', desc: `남은 ${H(s.endsAt - state.minute)} · 내구도 -${S.dmg}/시간`, result: { lines: [{ speaker: 'narration', text: '창을 두드리는 소리를 견딘다.' }] } },
+      { label: '버틴다', desc: `남은 ${H(s.endsAt - state.minute)} · 내구도 -${dmgRate(state, S)}/시간`, result: { lines: [{ speaker: 'narration', text: '창을 두드리는 소리를 견딘다.' }] } },
       {
         label: '부품 1개를 미끼로 던진다',
         desc: baitBlock || '소리 나는 부품을 멀리 던진다 · 남은 포위 시간 절반',
@@ -462,7 +466,7 @@ LS.Zombie = (function () {
       ].concat(notes.map((t) => ({ speaker: 'narration', text: t }))),
       observations: [
         `규모: ${S.label} (${s.count}마리) · 포위 ${S.siegeH}시간`,
-        `내구도 -${S.dmg}/시간 (지금 ${state.bus.durability})`,
+        `내구도 -${dmgRate(state, S)}/시간 (지금 ${state.bus.durability})`,
         '버스 안 사람은 내구도가 0이 되기 전에는 물리지 않는다',
         '포위 중에는 밖에 나갈 수 없다',
         S.siegeH >= 3 ? `중·대규모 포위: 겪은 사람 정신력 ${Z().siegeMental}` : ''
@@ -470,6 +474,9 @@ LS.Zombie = (function () {
       choices: siegeChoices(state)
     };
   }
+
+  // 포위 내구도 피해: 차체 강화면 절반 (15장, 6단계)
+  function dmgRate(state, S) { return S.dmg * ((state.bus.upgrades || {}).armor ? 0.5 : 1); }
 
   function damageBus(state, n, out) {
     const s = z(state).siege;
@@ -489,7 +496,7 @@ LS.Zombie = (function () {
     const from = Math.max(prev, s.startedAt);
     const to = Math.min(next, s.endsAt);
     if (to > from) {
-      s.acc += S.dmg * (to - from) / 60;
+      s.acc += dmgRate(state, S) * (to - from) / 60;   // 강화 차체면 절반 (15장)
       const whole = Math.floor(s.acc + 1e-9);
       if (whole > 0) { s.acc -= whole; damageBus(state, whole, out); }
     }
@@ -527,7 +534,7 @@ LS.Zombie = (function () {
         } : null,
         state.resources.suppressant > 0 && !m.suppressed ? {
           label: '억제제를 쓴다',
-          desc: '감염 진행을 48시간 멈춘다 (한 사람에게 한 번)',
+          desc: `감염 진행을 ${H(LS.Medical.suppPotencyH(state) * 60)} 멈춘다 (한 사람에게 한 번)`,
           run: (s) => useSuppressant(s, m.id),
           result: { lines: [{ speaker: 'narration', text: '주사를 놓자 떨림이 잦아든다. 시간을 조금 벌었다.' }] }
         } : null,
@@ -567,9 +574,11 @@ LS.Zombie = (function () {
     if (state.resources.suppressant <= 0) return { error: '억제제가 없다' };
     state.resources.suppressant--;
     m.suppressed = true;
-    m.pause = { from: state.minute, to: state.minute + 48 * 60 };   // 감염 시계를 48시간 멈춘다
+    const potH = LS.Medical.suppPotencyH(state);   // 냉장 없이 오래 두면 효능이 줄어든다 (12장)
+    if (state.resources.suppressant === 0) state.resources.suppAge = 0;
+    m.pause = { from: state.minute, to: state.minute + potH * 60 };   // 감염 시계를 멈춘다 (온전하면 48시간)
     const left = R().infectionLeft(state, m);
-    LS.State.addLog(state, `${R().name(m.id)}: 억제제`, true, 'body', `감염 진행 48시간 정지 · 전환까지 ${H(left)}`);
+    LS.State.addLog(state, `${R().name(m.id)}: 억제제`, true, 'body', `감염 진행 ${H(potH * 60)} 정지${potH < 48 ? ' (냉장 없이 오래 둬서 효능이 줄었다)' : ''} · 전환까지 ${H(left)}`);
     return { text: `${R().name(m.id)}에게 억제제를 썼다 · 전환까지 ${H(left)}` };
   }
 
@@ -687,7 +696,7 @@ LS.Zombie = (function () {
     const zz = z(state);
     if (zz.siege) {
       const S = sizeOf(zz.siege.size);
-      return { level: 'danger', text: `포위 중 · ${S.label} ${zz.siege.count}마리 · 남은 ${H(zz.siege.endsAt - state.minute)} · 내구도 -${S.dmg}/시간` };
+      return { level: 'danger', text: `포위 중 · ${S.label} ${zz.siege.count}마리 · 남은 ${H(zz.siege.endsAt - state.minute)} · 내구도 -${dmgRate(state, S)}/시간` };
     }
     const h = zz.horde;
     if (known(h)) {
@@ -725,6 +734,6 @@ LS.Zombie = (function () {
 
   return {
     beginStop, onDepart, advance, nextMilestone, nextKnown, status, onEngine, siegeActive, siegeChoices, onScouted,
-    exposeRoll, infect, spawnChance, leaveBlock, sizeOf, clearRoll, clearRisk, clearRiskText, forceHorde, useSuppressant
+    exposeRoll, infect, spawnChance, leaveBlock, sizeOf, clearRoll, clearRisk, clearRiskText, forceHorde, useSuppressant, dmgRate
   };
 })();

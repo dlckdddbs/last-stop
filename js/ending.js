@@ -21,7 +21,7 @@ LS.Ending = (function () {
     shaken:  { title: '흔들린 버스',        kind: 'success', scene: '지킨 약속과 어긴 약속이 함께 실려 왔다. 공항에 닿았지만 서로 눈을 마주치지 않았다.' },
     waiting: { title: '다음 버스를 기다리며', kind: 'fail',  scene: '마지막 대피편은 떠났다. 버스는 믿을 수 있는 거점으로 돌아가 다음 버스를 기다리기로 했다.' },
     road:    { title: '길 위의 버스',       kind: 'fail',    scene: '마지막 대피편은 떠났다. 기댈 곳 없이, 버스는 아직 길 위에 있다.' },
-    leader:  { title: '내린 리더',          kind: 'special', scene: '리더가 바뀌었다. 윤재하 없이 버스는 계속 간다.' },
+    leader:  { title: '내린 리더',          kind: 'special', scene: '리더가 바뀌었다. 윤재하는 버스에서 내렸고, 버스는 그 없이 계속 간다.' },
     empty:   { title: '빈 운전석',          kind: 'special', scene: '윤재하가 돌아오지 못했다. 운전석이 비었다.' },
     stopped: { title: '멈춘 버스',          kind: 'special', scene: '버스에 남은 사람이 없다. 엔진은 다시 켜지지 않았다.' },
     last:    { title: '마지막 정류장',      kind: 'special', scene: '윤재하는 스스로 버스에서 내렸다. 여기가 그의 마지막 정류장이었다.' }
@@ -96,14 +96,13 @@ LS.Ending = (function () {
     if (reason === 'deadline') return { id: trustedFaction(state) ? 'waiting' : 'road', f };
     if (reason === 'protagonist' || reason === 'heroTurned') return { id: 'empty', f };
     if (reason === 'wipe') return { id: 'stopped', f };
-    if (reason === 'leader') return { id: 'leader', f };
-    if (reason === 'selfExit') {
+    if (reason === 'selfExit' || reason === 'leader') {   // 내린 리더도 남은 일행이 마감 안에 닿는지 같은 방식으로 본다 (24장 '남은 일행 도착 여부')
       const others = state.crew.filter((m) => m.id !== 'yoon_jaeha');
       const hours = shortestHours(state, state.locationId);
       const left = LS.Clock.end() - state.minute;
       const canDrive = others.some((m) => LS.CHARACTERS[m.id].canDrive);
       const made = others.length > 0 && canDrive && hours * 60 * 1.5 + 24 * 60 <= left && state.resources.fuel >= hours * LS.CONFIG.fuel.drivePerHour;
-      return { id: 'last', f, selfExit: { made, others } };
+      return { id: reason === 'leader' ? 'leader' : 'last', f, selfExit: { made, others } };
     }
     return { id: 'road', f };
   }
@@ -170,7 +169,7 @@ LS.Ending = (function () {
 
     // 여행 기록 (25장: 도착 시각·태운/맡긴/잃은 사람·약속·평판)
     html += '<div class="rec-grid">';
-    html += section(reason === 'arrived' ? '함께 도착한 사람' : '마지막까지 버스에 있던 사람', `<div class="rec-chips">${state.crew.map((m) => chip(m.id, STARTERS.includes(m.id) ? '처음부터' : reason === 'arrived' ? '공항까지' : '끝까지')).join('') || '<p class="dim">없음</p>'}</div>`);
+    html += section(reason === 'arrived' ? '함께 도착한 사람' : '마지막까지 버스에 있던 사람', `<div class="rec-chips">${state.crew.map((m) => chip(m.id, reason === 'leader' && m.id === 'yoon_jaeha' ? '버스에서 내림' : STARTERS.includes(m.id) ? '처음부터' : reason === 'arrived' ? '공항까지' : '끝까지')).join('') || '<p class="dim">없음</p>'}</div>`);
     const boarded = state.record.boarded || [];
     html += section('태운 사람', boarded.length ? `<div class="rec-chips">${boarded.map((b) => chip(b.id, `${placeName(b.where)}에서`)).join('')}</div>` : '<p class="dim">아무도 태우지 않았다</p>');
     html += section('맡기거나 데려다준 사람', f.helped.length ? `<div class="rec-chips">${f.helped.map((h) => chip(h.id, `${placeName(h.where)} · ${HOW[h.how] || h.how}`)).join('')}</div>` : '<p class="dim">없음</p>');

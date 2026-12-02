@@ -190,7 +190,11 @@ LS.Requests = (function () {
 
   // ---------- 연락: 연장·포기 (20장) ----------
   // 지금은 대피소 무전으로만 연락할 수 있다 (통신 공간은 6단계)
-  function canContact(state) { return !state.travel && !!(LS.REFUGES[state.locationId] && F().entry(state, state.locationId).open); }
+  // 연락: 대피소 무전, 또는 버스의 통신 공간 + 켜진 엔진 (20장 '통신 공간 또는 대피소 무전', 6단계)
+  function canContact(state) {
+    if (LS.Bus.has(state, 'radio') && state.bus.engineOn) return true;
+    return !state.travel && !!(LS.REFUGES[state.locationId] && F().entry(state, state.locationId).open);
+  }
 
   function extendBlock(state, id) {
     const r = get(state, id);
@@ -476,7 +480,8 @@ LS.Requests = (function () {
       lines.push({ speaker: 'radio', text: '…그리고 사람을 위험한 곳에 강제로 내리게 한 버스가 있다는 소문이 돕니다. 각 거점은 조심하십시오.' });
       obs.push(`소문: ${rumors.map((r) => nm(r.id)).join('·')} 강제 하차 → 모든 집단 평판 -1`);
     }
-    lines.push({ speaker: 'radio', text: '의료 네트워크 공고입니다. 도심 쪽 진료소가 약과 물자 교환을 받습니다. 해독제 소식은 21일째 방송에서 전하겠습니다.' });
+    lines.push({ speaker: 'radio', text: '의료 네트워크 공고입니다. 도심 진료소에 해독제가 하나 더 들어왔습니다. 약·연료·식량이나 일손과 바꿉니다. 공항 검문소의 군 연락망도 하나를 갖고 있다고 합니다.' });
+    obs.push('해독제: 도심 진료소(의료 네트워크) · 공항 검문소(군 연락망) — 물자(약 3·연료 2·식량 15) 또는 일손 20시간과 바꾼다');
     const act = active(state).filter((r) => r.kind !== 'promise');
     if (act.length) obs.push(`맡은 부탁 ${act.length}개 · 버스 내부의 [부탁 목록]에서 확인`);
     obs.push('공항 접수 마감은 그대로 30일째 24시');

@@ -143,6 +143,9 @@ LS.Demo = (function () {
     LS.Save.clear();
     const s = LS.State.create();
     sc.build(s);
+    // 지나온 여정의 기록 줄은 지우고, 함께 탄 동료의 부탁은 이미 들은 것으로 (시연 도중 갑자기 끼어들지 않게)
+    s.log = [];
+    Object.keys(LS.REQUESTS).forEach((tid) => { const t = LS.REQUESTS[tid]; if (t.offer === 'join' && t.from && LS.Rules.member(s, t.from)) s.requests.offered[tid] = true; });
     LS.State.addLog(s, `시연용 지름길: ${sc.label}`, true, 'system', '일반 진행이 아니라 시연을 위해 이 시점부터 시작했다');
     return { state: s, note: sc.note, arrive: sc.arrive };
   }

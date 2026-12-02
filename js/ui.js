@@ -81,7 +81,7 @@ LS.UI = (function () {
     $('tb-resources').innerHTML = [
       res('food', '식량', `${R().round1(LS.State.foodTotal(state))} / ${r.foodCap}인분${fresh ? ` <small>(신선 ${R().round1(fresh)})</small>` : ''}`, '보존식은 상하지 않고, 신선식품은 시간이 지나면 상한다'),
       res('fuel', '연료', `${r.fuel.toFixed(1)} / ${r.fuelCap}단위`, `기본 운전 약 ${Math.floor(r.fuel * 10)}시간분`),
-      res('meds', '의약품', `${r.meds}회분${r.suppressant ? ` <small>억제제 ${r.suppressant}</small>` : ''}`),
+      res('meds', '의약품', `${r.meds}회분${r.suppressant ? ` <small title="${LS.Medical.suppText(state)}">억제제 ${r.suppressant}</small>` : ''}${r.antidote ? ` <small>해독제 ${r.antidote}</small>` : ''}`),
       res('parts', '부품', `${r.parts}개`)
     ].join('');
 
@@ -210,6 +210,7 @@ LS.UI = (function () {
     html += `<div class="locker" style="left:${BUS_LAYOUT.locker.x}%;top:${BUS_LAYOUT.locker.y}%">무기<br>보관함</div>`;
     html += '<div class="scene-actions">' +
       '<button data-ui="bus">휴식 · 대화</button>' +
+      '<button data-ui="facilities">설비 · 개조</button>' +
       '<button data-ui="meal">식량 · 배급</button>' +
       '<button data-ui="ties">연줄 · 기록</button>' +
       `<button data-ui="requests">부탁 목록 (${state.requests.list.filter((r) => r.status === 'active').length})</button>` +
@@ -340,7 +341,7 @@ LS.UI = (function () {
       return `<button class="crew-card ${selected === m.id ? 'selected' : ''} ${isOutside(m) ? 'away' : ''}" data-crew="${m.id}">` +
         (free ? '<span class="crew-badge" title="이곳에 아직 맡길 만한 일이 있어요 (정찰·확인·파밍 등)">! 할 일</span>' : '') +
         `<img src="${A().portraits[m.id]}" alt="">` +
-        `<div class="crew-info"><div class="crew-name">${esc(c.name)}${sick ? ' <small class="sick">식중독</small>' : ''}${infectTag(m)}${m.temp ? ` <small class="temp-tag">동행·${esc(m.temp.dest === 'next' ? '다음 마을' : LS.Travel.locName(m.temp.dest))}</small>` : ''}${c.child ? ' <small class="temp-tag">아이</small>' : ''}</div>` +
+        `<div class="crew-info"><div class="crew-name">${esc(c.name)}${sick ? ' <small class="sick">식중독</small>' : ''}${m.bleed ? ` <small class="sick" title="시간당 HP ${LS.Medical.bleedRate(m)}">출혈${m.bleed.temp ? '·처치' : ''}</small>` : ''}${m.sprain ? ' <small class="sick">염좌</small>' : ''}${infectTag(m)}${m.temp ? ` <small class="temp-tag">동행·${esc(m.temp.dest === 'next' ? '다음 마을' : LS.Travel.locName(m.temp.dest))}</small>` : ''}${c.child ? ' <small class="temp-tag">아이</small>' : ''}</div>` +
         `<div class="crew-role">${esc(LS.Tasks.labelFor(state, m))}</div>` +
         `<div class="crew-bars"><span>HP</span><div class="bar"><div class="hp" style="width:${m.hp}%"></div></div>` +
         `<span>기력</span><div class="bar"><div class="energy" style="width:${m.energy}%"></div></div>` +

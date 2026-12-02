@@ -35,6 +35,9 @@ LS.Sim = (function () {
     // 맡은 일이 없는 동료는 버스 좌석에서 저절로 쉰다 (기력 +1/시간, 80까지. 2026-11-10 결정)
     if (!state.travel) state.crew.forEach((m) => { if (!m.task) R().applyRest(state, m, 'seatRest', dt); });
 
+    // 출혈·염좌 (11장, 6단계): 작업보다 먼저 (이번 구간에 누워 있던 시간을 센다)
+    out.push(...LS.Medical.advance(state, prev, next));
+
     // 작업 (경계 인원은 구간 시작 기준으로 센다)
     LS.Tasks.beginStep(state);
     LS.People.beginStep(state);
@@ -49,6 +52,7 @@ LS.Sim = (function () {
     // 부탁 기한·리더 약속·작은 순간 (20~21장)
     out.push(...LS.Requests.advance(state, prev, next));
     out.push(...LS.Factions.advance(state, prev, next));   // 공항 검문 차례
+    out.push(...LS.Leader.advance(state, prev, next));     // 리더 신뢰: 불만·독자 행동·리더 교체 (18장, 6단계)
 
     // 식중독 회복
     state.crew.forEach((m) => {

@@ -513,7 +513,7 @@ LS.Factions = (function () {
       // 강도: 탑승자 부상 1회
       const pool = state.crew.filter((m) => !LS.CHARACTERS[m.id].child);
       const v = R().pick(pool.length ? pool : state.crew);
-      if (v) { R().hurt(state, v, LS.CONFIG.zombie.injuryHp, LS.CONFIG.shock.minorInjury); notes.push(`${josa(nm(v.id), '이가')} 날아든 쇠파이프에 다쳤다 (HP ${LS.CONFIG.zombie.injuryHp})`); }
+      if (v) notes.push(`날아든 쇠파이프 · ${LS.Medical.injure(state, v, LS.CONFIG.zombie.injuryHp, 'cut', LS.CONFIG.shock.minorInjury)}`);
     }
     const z = LS.Zombie.forceHorde(state, FR().breakHordeMin, '바리케이드를 부수는 소리');
     if (z) notes.push(z);
@@ -646,7 +646,7 @@ LS.Factions = (function () {
 
   return {
     setup, rep, stance, stanceOf, changeRep, changeTrust, trustStage, price, signed, apologize, apologized,
-    helpedCount, addRecord, costText, canPay,
+    helpedCount, addRecord, costText, canPay, pay,
     refugeAt, rstate, entry, lodgeCost, startLodge, lodgeBlock, safeStop, trade, tradeCost, helpBlock, donate, newsCost, news,
     unitOf, dropKind, dropText, dropOff, dropEvent, consents,
     barAt, ownerOf, tollOf, blockReason, extraMinutes, barricadeChoices, onScouted, onHelpDone, onArrive, hostileOwner,
