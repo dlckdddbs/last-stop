@@ -137,3 +137,24 @@ LS.MOMENTS = {
   first_request: { title: '첫 부탁 성공', effect: '참여자 정신력 +2',
     lines: [{ speaker: 'park_seoyun', text: '우리가 누군가를 도왔네요. …이런 날도 있어야죠.' }] }
 };
+
+// ---------- 군부대 주변 (2026-12-02) ----------
+// 17장 문경호: 검문소 무전 메모·4일. 20장 '메모 전달 → 검문 편의'. 검문 단축량은 기획서도 미정이라 [임시] 24시간 → 12시간
+LS.REQUESTS.moon_memo = {
+  from: 'moon_kyungho', kind: 'normal', offer: 'join', title: '무전 메모 전달', days: 4,
+  where: '군부대 정문 (군 연락망 거점)에 들른다',
+  visit: 'mil_base',
+  reward: { rep: 2, cpFast: true },
+  rewardText: '군 연락망 평판 +2 · 공항 검문 줄 서기 24시간 → 12시간',
+  ask: [
+    { speaker: 'moon_kyungho', text: '이 메모, 군부대 정문 위병소에 전해 주시오. 나흘 안에. 공항 검문소로 넘어가야 하는 무전이오.' },
+    { speaker: 'moon_kyungho', text: '전해 주면 검문소에서 당신들 이름을 먼저 봐 줄 거요.' }
+  ],
+  done: [
+    { speaker: 'baek_seungho', text: '문경호 예비군 메모군요. 검문소에 무전 넣겠습니다. 이 버스는 줄을 반만 서면 됩니다.' }
+  ]
+};
+
+// 21장 작은 순간: 장우현의 자원 경계 (합류 조건 5일 준수 → 다음 밤 경계 1회 본인 기력 소모 없음)
+LS.MOMENTS.jang_watch = { who: 'jang_woohyun', kept: true, title: '장우현의 자원 경계', effect: '다음 밤 경계 1번은 장우현의 기력이 줄지 않는다',
+  lines: [{ speaker: 'jang_woohyun', text: '총 든 채로 있게 해 주셔서 고맙습니다. 오늘 밤 경계는 제가 서겠습니다. 피곤하지 않습니다.' }] };

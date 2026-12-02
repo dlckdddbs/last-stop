@@ -208,3 +208,30 @@ LS.SPEAKERS = {
 
 // 공항 검문소 (2026-11-25): 군 연락망 대표. 합류하지 않는다
 LS.CHARACTERS.ha_junki = { name: '하준기', role: '군 연락망 · 공항 검문소 중사', host: true, canDrive: false, faction: 'military', traits: ['합류하지 않는다'] };
+
+// ---------- 군부대 주변 (2026-12-02, 16~17장) ----------
+Object.assign(LS.CHARACTERS, {
+  // 16장: 장우현 · 군인/군 · 군 검문소 근처 · 무장·운전 가능 · 탈영 불명. 17장 합류 조건 '자기 무기를 소지', 부탁 없음
+  jang_woohyun: {
+    name: '장우현', role: '군인 · 군 연락망 · 군 외곽 검문소 근처', canDrive: true, armed: true, reveals: 'sideRoad',
+    joinCondition: '자기 무기를 지닌다', condition: 'ownWeapon',
+    traits: ['무장한 군인', '운전 가능', '부대 이야기를 피한다'],
+    perks: ['운전할 수 있다', '자기 무기가 있다 (무기 보관함을 쓰지 않는다)', '군부대 옆길을 안다 (숨은 길이 지도에 드러난다)'],
+    costs: ['합류 조건: 자기 무기를 지닌다 (무기를 맡기라고 하지 않는다)']
+  },
+  // 16장: 문경호 · 예비군/군 · 군 주변 도로 · 중상·작업 불가. 17장 부탁 '검문소 무전 메모·4일'
+  moon_kyungho: {
+    name: '문경호', role: '예비군 · 군 연락망 · 군 주변 국도', canDrive: false,
+    startInjury: { hp: 45, bleed: 'temp', sprain: true },   // [해석] '중상·작업 불가'를 6단계 부상으로: 처치한 출혈 + 염좌
+    traits: ['크게 다쳤다 (출혈·염좌)', '군부대에 전할 무전 메모를 지녔다'],
+    perks: [],
+    costs: ['크게 다쳐 있다: 출혈(시간당 HP -2)과 염좌 — 치료하기 전에는 일을 못 한다', '부탁: 4일 안에 군부대 정문에 무전 메모 전하기']
+  },
+  // [임시 인물] 대피소에서 이야기하는 사람 (기획서에 이름 없음)
+  baek_seungho: { name: '백승호', role: '군 연락망 · 군부대 정문 하사', host: true, canDrive: false, traits: ['합류하지 않는다'] },
+  cha_eunbi: { name: '차은비', role: '의료 네트워크 · 수송대 의무 텐트 간호사', host: true, canDrive: false, traits: ['합류하지 않는다'] }
+});
+LS.CHARACTERS.jang_woohyun.faction = 'military';
+LS.CHARACTERS.moon_kyungho.faction = 'military';
+LS.CHARACTERS.baek_seungho.faction = 'military';
+LS.CHARACTERS.cha_eunbi.faction = 'medical';

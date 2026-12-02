@@ -357,6 +357,8 @@ LS.Factions = (function () {
   // ---------- 공항 검문소 (25장: 대기 24시간 / 연료 2+식량 10 / 평판 즉시 통과) ----------
   function cpAt(state, id) { return state.checkpoints && state.checkpoints[id || state.locationId] || null; }
   function cpDef(id) { return LS.CHECKPOINTS && LS.CHECKPOINTS[id] || null; }
+  // 줄 서기 시간: 문경호의 무전 메모를 군부대에 전했으면 절반 [임시: 20장 '메모 전달 → 검문 편의', 단축량은 미정]
+  function cpWait(state, def) { return state.flags.cpMemo ? Math.round(def.waitMin / 2) : def.waitMin; }
 
   function checkpointBlock(state, toId) {
     const def = cpDef(state.locationId);
@@ -393,12 +395,12 @@ LS.Factions = (function () {
     });
     if (c.queuedAt == null) {
       list.push({
-        label: `줄을 서서 기다린다 (${R().hoursLabel(def.waitMin)})`,
+        label: `줄을 서서 기다린다 (${R().hoursLabel(cpWait(state, def))})`,
         desc: '검문소 앞은 군이 지켜서 무리가 오지 않는다 · [기다리기]로 시간을 보낸다',
         resolve: (s) => {
           const cc = cpAt(s, id);
           cc.queuedAt = s.minute;
-          cc.readyAt = s.minute + def.waitMin;
+          cc.readyAt = s.minute + cpWait(s, def);
           LS.State.addLog(s, '공항 검문 대기 시작', true, 'event', `${LS.Clock.fullLabel(cc.readyAt)}에 차례가 온다`);
           return { lines: [{ speaker: def.host, text: `번호표요. ${LS.Clock.fullLabel(cc.readyAt)}쯤 부르겠소.` }] };
         }
@@ -428,7 +430,7 @@ LS.Factions = (function () {
         { speaker: def.host, text: '군 연락망 하준기 중사요. 접수대로 가려면 여기서 검문을 받아야 하오.' }
       ],
       observations: [
-        `줄을 서면 ${R().hoursLabel(def.waitMin)} 걸린다 (검문소 앞은 군이 지켜서 무리가 오지 않는다)`,
+        `줄을 서면 ${R().hoursLabel(cpWait(state, def))} 걸린다 (검문소 앞은 군이 지켜서 무리가 오지 않는다)${state.flags.cpMemo ? " · 문경호의 메모로 절반" : ""}`,
         `${costText(def.pay)}을 내면 바로 통과`,
         `${LS.FACTIONS[def.faction].name} 평판이 호의(+${def.passRep}) 이상이면 바로 통과 · 지금 ${signed(rep(state, def.faction))}`,
         `접수 마감: 30일째 24시 · 남은 시간 ${LS.Clock.remainingLabel(state.minute)}`
@@ -593,6 +595,11 @@ LS.Factions = (function () {
     if (rf) {
       const r = rstate(state, id);
       if (!r.met) { r.met = true; out.push({ dialog: welcomeEvent(state, id) }); }
+      // 장우현 '탈영 불명' (16장): 군부대 정문에서 위병소가 그를 알아본다 [임시 장면]
+      if (id === 'mil_base' && R().member(state, 'jang_woohyun') && !state.flags.jangBaseSeen && entry(state, id).open) {
+        state.flags.jangBaseSeen = true;
+        out.push({ dialog: jangBaseEvent(state) });
+      }
     }
     const b = barAt(state);
     if (b) {
@@ -605,6 +612,34 @@ LS.Factions = (function () {
       if (!c.met) { c.met = true; out.push({ dialog: checkpointEvent(state) }); }
       else if (!c.passed) out.push({ toast: c.queuedAt != null ? `검문 차례까지 약 ${R().hoursLabel(Math.max(0, c.readyAt - state.minute))}` : '검문소를 지나야 접수대로 갈 수 있다.' });
     }
+  }
+
+  function jangBaseEvent(state) {
+    return {
+      title: '위병소의 눈길', screen: 'outside',
+      lines: [
+        { speaker: 'baek_seungho', text: '…장우현 상병? 부대 이탈자 명단에 있는 이름인데. 여기서 뭐 합니까.' },
+        { speaker: 'jang_woohyun', text: '명령이 끊긴 날, 가족을 찾으러 나왔습니다. 도망친 게 아닙니다.' }
+      ],
+      observations: ['군 연락망은 이탈자를 곱게 보지 않는다', '장우현은 일행과 함께 공항까지 가고 싶어 한다'],
+      choices: [
+        {
+          label: '우리 일행이다. 데려가지 마라',
+          desc: '군 연락망 평판 -1 · 장우현 정신력 +5',
+          run: (s) => {
+            changeRep(s, 'military', -1, '이탈자 장우현을 감쌌다');
+            const j = R().member(s, 'jang_woohyun'); if (j) R().addMental(j, 5);
+          },
+          result: { lines: [{ speaker: 'baek_seungho', text: '…공항에서 그쪽이 알아서 하겠지요. 지나가십시오.' }, { speaker: 'jang_woohyun', text: '고맙습니다. 잊지 않겠습니다.' }] }
+        },
+        {
+          label: '말없이 지켜본다',
+          desc: '평판 변화 없음 · 장우현 정신력 -5',
+          run: (s) => { const j = R().member(s, 'jang_woohyun'); if (j) R().addMental(j, -5); },
+          result: { lines: [{ speaker: 'baek_seungho', text: '명단에 올려 두겠습니다. 오늘은 그냥 보내 드리죠.' }, { speaker: 'narration', text: '장우현은 한동안 말이 없었다.' }] }
+        }
+      ]
+    };
   }
 
   function welcomeEvent(state, id) {

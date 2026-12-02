@@ -35,14 +35,14 @@ LS.Medical = (function () {
   function zombieKind() { return R().chance(I().zombieBleed) ? 'bleed' : 'cut'; }
 
   // 다치게 한다: HP를 깎고 부상을 남긴다. 결과를 한 줄로 돌려준다
-  function injure(state, m, hp, kind, mental) {
+  function injure(state, m, hp, kind, mental, verb) {
     R().hurt(state, m, hp, mental || 0);
     const nm = R().name(m.id);
     if (!R().member(state, m.id)) return `${josa(nm, '이가')} 숨졌다`;
     if (kind === 'bleed' && !m.bleed) m.bleed = { since: state.minute, temp: false };
     if (kind === 'sprain' && !m.sprain) m.sprain = { since: state.minute, restMin: 0 };
     const k = KIND[kind] || KIND.cut;
-    return `${josa(nm, '이가')} 다쳤다 (HP ${Math.round(hp)} · ${k.label}${k.note ? ': ' + k.note : ''})`;
+    return `${josa(nm, '이가')} ${verb || '다쳤다'} (HP ${Math.round(hp)} · ${k.label}${k.note ? ': ' + k.note : ''})`;
   }
 
   // 누워 있는가 (염좌는 누워 쉰 시간을 모아서 낫는다): 잠자는 중·이동 중 침상·치료받는 중

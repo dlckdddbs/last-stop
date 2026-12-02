@@ -36,6 +36,12 @@ LS.State = (function () {
     m.joinedAt = state.minute;         // 합류 시각 (합류 조건 5일 준수·부탁 제안에 쓴다)
     m.keptSince = state.minute;        // 합류 조건을 지키기 시작한 시각 (위반하면 다시 센다)
     state.crew.push(m);
+    // 처음부터 다친 채로 합류하는 사람 (문경호: 처치한 출혈 + 염좌, 6단계 부상)
+    const si = LS.CHARACTERS[id].startInjury;
+    if (si) { m.hp = si.hp; if (si.bleed) m.bleed = { since: state.minute, temp: si.bleed === 'temp' }; if (si.sprain) m.sprain = { since: state.minute, restMin: 0 }; }
+    // 길을 아는 사람 (장우현: 군부대 옆길)
+    const rv = LS.CHARACTERS[id].reveals;
+    if (rv && !state.flags[rv]) { state.flags[rv] = true; addLog(state, '숨은 길이 지도에 드러났다', true, 'travel', `${LS.CHARACTERS[id].name}이 알려 준 길`); }
     // 유상철: 교환품이 식량 보관 칸을 쓴다 (17장 합류 조건)
     if (state.record && state.record.boarded && !state.record.boarded.some((b) => b.id === id)) state.record.boarded.push({ id, where: state.locationId, minute: state.minute });   // 여행 기록: 태운 사람
     const cap = LS.CHARACTERS[id].foodCapUse || 0;

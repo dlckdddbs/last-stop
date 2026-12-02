@@ -40,6 +40,10 @@ LS.ASSETS = {
     go_eunyoung: 'images/portraits/go_eunyoung.svg',
     ma_deoksu: 'images/portraits/ma_deoksu.svg',
     ha_junki: 'images/portraits/ha_junki.svg',
+    jang_woohyun: 'images/portraits/jang_woohyun.svg',
+    moon_kyungho: 'images/portraits/moon_kyungho.svg',
+    baek_seungho: 'images/portraits/baek_seungho.svg',
+    cha_eunbi: 'images/portraits/cha_eunbi.svg',
     radio: 'images/portraits/radio.svg'
   },
   icons: {

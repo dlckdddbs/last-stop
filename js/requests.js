@@ -170,6 +170,7 @@ LS.Requests = (function () {
       });
       notes.push(`${LS.REGIONS[reg].name} 길 ${n}곳 확인`);
     }
+    if (t.reward.cpFast) { state.flags.cpMemo = true; notes.push('공항 검문 줄 서기 절반'); }
     if (t.reward.freeLodge) {
       state.flags['freeLodge_' + t.reward.freeLodge] = (state.flags['freeLodge_' + t.reward.freeLodge] || 0) + 1;
       notes.push(`${LS.FACTIONS[t.reward.freeLodge].name} 대피소 숙박 1회 무료`);
@@ -448,6 +449,7 @@ LS.Requests = (function () {
   function applyMoment(state, p) {
     const def = LS.MOMENTS[p.id];
     if (p.id === 'yoo_gift') { state.resources.parts += 1; return '부품 +1'; }
+    if (p.id === 'jang_watch') { state.flags.jangWatch = true; return def.effect; }
     if (p.id === 'han_check') { const b = state.bus; b.durability = Math.min(b.maxDurability, b.durability + 5); return `내구도 +5 (${b.durability})`; }
     if (p.id === 'narae_alley') {
       let n = 0;
@@ -480,8 +482,8 @@ LS.Requests = (function () {
       lines.push({ speaker: 'radio', text: '…그리고 사람을 위험한 곳에 강제로 내리게 한 버스가 있다는 소문이 돕니다. 각 거점은 조심하십시오.' });
       obs.push(`소문: ${rumors.map((r) => nm(r.id)).join('·')} 강제 하차 → 모든 집단 평판 -1`);
     }
-    lines.push({ speaker: 'radio', text: '의료 네트워크 공고입니다. 도심 진료소에 해독제가 하나 더 들어왔습니다. 약·연료·식량이나 일손과 바꿉니다. 공항 검문소의 군 연락망도 하나를 갖고 있다고 합니다.' });
-    obs.push('해독제: 도심 진료소(의료 네트워크) · 공항 검문소(군 연락망) — 물자(약 3·연료 2·식량 15) 또는 일손 20시간과 바꾼다');
+    lines.push({ speaker: 'radio', text: '의료 네트워크 공고입니다. 도심 진료소에 해독제가 하나 더 들어왔습니다. 약·연료·식량이나 일손과 바꿉니다. 군부대 쪽 수송대 의무 텐트와 군 연락망 위병소에도 하나씩 있습니다.' });
+    obs.push('해독제: 도심 진료소 · 수송대 의무 텐트(의료 네트워크) · 군부대 정문(군 연락망) — 물자(약 3·연료 2·식량 15) 또는 일손 20시간과 바꾼다');
     const act = active(state).filter((r) => r.kind !== 'promise');
     if (act.length) obs.push(`맡은 부탁 ${act.length}개 · 버스 내부의 [부탁 목록]에서 확인`);
     obs.push('공항 접수 마감은 그대로 30일째 24시');

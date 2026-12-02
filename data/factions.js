@@ -175,7 +175,7 @@ LS.CHECKPOINTS = {
 
 // ---------- 해독제 (12장, 6단계 2026-12-02) ----------
 // 한 판 3~4개, 교환만. 의료 대피소 2곳·군 인근 1곳 → 지금 지도에는 의료 대피소가 도심 진료소 하나뿐이고 군부대 지역이 막혀 있어서
-// [임시] 도심 진료소에 2개(처음 1개 + 14일째 공고로 1개 더), 군 연락망 몫 1개는 공항 검문소에 둔다. 군부대 지역을 열면 옮긴다.
+// 2026-12-02 군부대 지역을 열며 아래(파일 끝)에서 의무 텐트·군부대 정문으로 옮겼다.
 LS.ANTIDOTE = {
   sources: {
     dt_clinic:     { faction: 'medical',  stock: 1, d14: 1, host: 'go_eunyoung' },
@@ -207,3 +207,46 @@ LS.LEADER_RULES = {
   restPromiseH: 24,
   restBreakTrust: -6       // 휴식 약속 위반 (참조 A -4~-6 중 큰 쪽)
 };
+
+// ---------- 군부대 주변 (2026-12-02) ----------
+// 04장 '군 인근은 수송대를 기다린다'. 의료 대피소 두 번째 곳(12장 '의료 대피소 2곳')을 수송대 대기 캠프에 둔다 [해석]
+Object.assign(LS.REFUGES, {
+  mil_base: {
+    faction: 'military', name: '군부대 정문 위병소', host: 'baek_seungho', spot: 'mb_gate',
+    desc: '수송대를 기다리는 군 연락망 거점. 정문 위병소에서 도로 소식과 통행 허가를 쥐고 있다.',
+    lodgeFood: 6,
+    trades: [
+      { id: 'mb_fuel_food', give: { fuel: 2 }, want: { food: 10 }, text: '군용 경유 (식량이 모자란다)' },
+      { id: 'mb_parts_food', give: { parts: 2 }, want: { food: 8 }, text: '차량 정비 부품' },
+      { id: 'mb_food_meds', give: { food: 10 }, want: { meds: 2 }, fresh: 0, text: '전투식량 상자 (약이 귀하다)' }
+    ],
+    donate: { food: 6 },
+    handover: ['child', 'elder', 'family', 'sick'],   // 수송대를 기다리는 민간인과 함께 맡아 준다
+    welcome: [
+      { speaker: 'baek_seungho', text: '군 연락망 백승호 하사입니다. 여기는 수송대를 기다리는 곳입니다. 민간인은 받아 줄 수 있습니다.' },
+      { speaker: 'baek_seungho', text: '공항 검문소의 하준기 중사님과 무전이 닿습니다. 길 소식이 필요하면 말씀하십시오.' }
+    ]
+  },
+  mil_camp: {
+    faction: 'medical', name: '수송대 의무 텐트', host: 'cha_eunbi', spot: 'mp_tent',
+    desc: '의료 네트워크가 수송대 대기 캠프에 차린 의무 텐트. 다친 군인과 피난민이 침상에 누워 있다.',
+    lodgeFood: 6,
+    trades: [
+      { id: 'mp_meds_food', give: { meds: 2 }, want: { food: 8 }, text: '군 의무대에서 받은 약품' },
+      { id: 'mp_meds_parts', give: { meds: 1 }, want: { parts: 2 }, text: '발전기 부품과 바꾼다' }
+    ],
+    donate: { food: 6 },
+    handover: ['sick', 'infected', 'child', 'elder'],
+    welcome: [
+      { speaker: 'cha_eunbi', text: '의료 네트워크 차은비예요. 도심 진료소 고은영 선생님이 보내서 여기 텐트를 맡고 있어요.' },
+      { speaker: 'cha_eunbi', text: '다친 사람이 있으면 데려오세요. 해독제도 하나 있어요. 값은… 진료소와 같아요.' }
+    ]
+  }
+});
+
+// 해독제 위치를 기획서대로 바꾼다 (12장 '의료 대피소 2곳·군 인근 1곳'): 진료소 2(14일째 1개 추가) · 의무 텐트 1 · 군부대 정문 1 = 한 판 4개
+delete LS.ANTIDOTE.sources.ap_checkpoint;
+Object.assign(LS.ANTIDOTE.sources, {
+  mil_camp: { faction: 'medical', stock: 1, d14: 0, host: 'cha_eunbi' },
+  mil_base: { faction: 'military', stock: 1, d14: 0, host: 'baek_seungho' }
+});

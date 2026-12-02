@@ -62,6 +62,9 @@ LS.Tasks = (function () {
     uninstall:       { label: '설비 철거',       crew: 1, drain: 'heavy', heavy: true, outside: false, install: true },
     radio:           { label: '통신 확인',       crew: 1, drain: 'light', outside: false, noSlow: true },
     // 6단계: 해독제 일손 (12장). 치료·정비 합계 20시간 (2명이면 각 10시간). 멈춰도 한 만큼은 남는다
+    // 밸런스 (2026-12-02): 길 위에서 연료가 떨어졌을 때 빠져나갈 길 [해석]. 도로를 따라 걸으며 버려진 차의 연료를 빼 온다
+    siphon:          { label: '버려진 차 연료 빼 오기', crew: 2, minutes: 180, drain: 'heavy', heavy: true, outside: true, mistake: 'farm',
+                       help: '도로를 따라 걸으며 멈춘 차들의 연료를 조금씩 빼 와요. 2명 · 3시간 · 연료 0.3~0.6단위. 여러 번 할 수 있어요.' },
     // 6단계: 독자 행동 (18장, 신뢰 20~39). 불만이 쌓인 사람이 스스로 쉰다. 플레이어가 배정하지 않는다
     strike:          { label: '혼자 쉬는 중',     crew: 1, timed: true, rest: 'seatRest', outside: false, noWork: true, system: true },
     labor:           { label: '해독제 일손',     crew: 1, multi: true, drain: 'heavy', heavy: true, outside: true,
@@ -171,6 +174,11 @@ LS.Tasks = (function () {
       if (state.resources.parts < pl.parts) return `부품 ${pl.parts}개가 필요하다 (지금 ${state.resources.parts}개)`;
     }
     if (type === 'uninstall') { const rb = LS.Bus.removeBlock(state, opts.slot); if (rb) return rb; }
+    if (type === 'siphon') {
+      if (state.locationId !== 'roadside') return '도로 위에서만 할 수 있다';
+      if (state.resources.fuel >= LS.CONFIG.siphon.maxFuel) return `연료가 ${LS.CONFIG.siphon.maxFuel}단위 넘게 있으면 하지 않는다`;
+      if (state.tasks.some((t) => t.type === 'siphon')) return '이미 연료를 빼러 갔다';
+    }
     if (type === 'labor') {
       const lb = LS.Medical.laborBlock(state, state.locationId);
       if (lb) return lb;
@@ -657,7 +665,7 @@ LS.Tasks = (function () {
       const safe = task.type !== 'camp' || campSafety(state).safe;
       ms.forEach((m) => {
         if (d.rest) R().applyRest(state, m, d.rest, dt);
-        if (d.drain) R().applyDrain(m, C().energy[d.drain], dt);
+        if (d.drain && !(task.type === 'watch' && m.id === 'jang_woohyun' && state.flags.jangWatch && LS.Clock.isNight(task.startedAt))) R().applyDrain(m, C().energy[d.drain], dt);   // 장우현의 자원 경계 (21장)
         if (d.isSleep) { if (safe) sleepBonus(state, m, dt); else m.sleepStreak = 0; }   // 깊은 잠은 안전할 때만
       });
       return next >= task.endAt - 1e-6 ? complete(state, task, 'done') : [];
@@ -713,7 +721,7 @@ LS.Tasks = (function () {
     // 부상 종류 (11장): 부상 → 가벼운 상처 또는 염좌, 큰 사고 → 출혈 [해석]
     if (sev === 'injury') return LS.Medical.injure(state, victim, eff.hp, LS.Medical.accidentKind('injury'), C().shock.minorInjury);
     ms.filter((m) => m !== victim).forEach((m) => R().addMental(m, C().shock.majorWitness));
-    return '크게 ' + LS.Medical.injure(state, victim, eff.hp, LS.Medical.accidentKind('major'), C().shock.majorInjury);
+    return LS.Medical.injure(state, victim, eff.hp, LS.Medical.accidentKind('major'), C().shock.majorInjury, '크게 다쳤다');
   }
 
   // ---------- 완료·중단 ----------
@@ -819,6 +827,11 @@ LS.Tasks = (function () {
       else summary = '철거를 멈췄다';
       important = true;
     }
+    if (task.type === 'siphon') {
+      if (done) { const S = C().siphon; const got = R().round1(R().rand(S.fuel[0], S.fuel[1]) * (task.outcome === 'minor' && frac >= 0.5 ? 0.8 : 1)); const stored = addLoot(state, 'fuel', got); summary = `연료 +${stored}단위 (${R().round1(state.resources.fuel)}단위)`; }
+      else summary = '연료를 구하지 못했다';
+      important = true;
+    }
     if (task.type === 'labor') {
       // 한 만큼(사람×분)을 거점에 남긴다. 20시간이 차면 해독제를 받거나, 먼저 받은 값을 다 갚는다
       summary = LS.Medical.onLabor(state, task.locId, Math.round(task.workDone * Math.max(1, workers(state, task).length)));
@@ -892,6 +905,7 @@ LS.Tasks = (function () {
     }
 
     if (d.timed) summary = task.type === 'watch' ? `경계를 마쳤다 · ${energyText(ms)}` : `일어났다 · ${energyText(ms)}`;
+    if (task.type === 'watch' && task.members.includes('jang_woohyun') && state.flags.jangWatch && LS.Clock.isNight(task.startedAt)) { state.flags.jangWatch = false; parts.push('장우현은 지치지 않았다 (자원 경계)'); }
 
     // 의미 있는 작업의 무실수 완료
     if (done && !task.outcome && (task.type === 'farm' || task.type === 'scout_area' || task.type === 'scout_route')) {

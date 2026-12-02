@@ -570,6 +570,11 @@ LS.Panel = (function () {
     const place = LS.State.place(state);
     if (!loc || !place) return null;
     let html = `<div class="pn-title">${esc(loc.name)}</div>`;
+    // 길 위에서 연료가 떨어졌을 때 빠져나갈 길 (밸런스 2026-12-02)
+    if (loc.roadside && state.resources.fuel < LS.CONFIG.siphon.maxFuel) {
+      html += runningTasks((t) => t.type === 'siphon');
+      html += actionBlock('siphon', 'siphon', '버려진 차 연료 빼 오기 (3시간)');
+    }
     if (loc.roadside && state.roadside.blocked) {
       html += '<div class="pn-info">버려진 차와 잔해가 길을 막고 있다. 치우면 남은 구간을 이어갈 수 있다.</div>';
       html += runningTasks((t) => t.type === 'remove_obstacle');

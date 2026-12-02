@@ -151,7 +151,8 @@ LS.LOCATIONS = {
     name: '도심 진료소', region: 'downtown', bg: 'street', map: { x: 440, y: 640 },
     spots: [
       { id: 'dc_clinic', label: '진료소 (의료 거점)', type: 'refuge', x: 44, y: 28 },
-      { id: 'dc_pharm', label: '진료소 앞 약국', type: 'pharmacy', x: 22, y: 44 }
+      { id: 'dc_pharm', label: '진료소 앞 약국', type: 'pharmacy', x: 22, y: 44 },
+      { id: 'dc_snack', label: '골목 분식집', type: 'convenience', x: 66, y: 46 }   // 밸런스 2026-12-02: 도심~공항 구간 식량 [임시]
     ]
   },
   dt_market: {
@@ -174,7 +175,8 @@ LS.LOCATIONS = {
     spots: [
       { id: 'dw_gas', label: '사거리 주유소', type: 'gas_station', x: 24, y: 44 },
       { id: 'dw_house', label: '방송탑 관리동', type: 'house', x: 46, y: 36 },
-      { id: 'dw_shelter', label: '관리동 숙직실', type: 'shelter', x: 56, y: 22 }
+      { id: 'dw_shelter', label: '관리동 숙직실', type: 'shelter', x: 56, y: 22 },
+      { id: 'dw_store', label: '사거리 편의점', type: 'convenience', x: 72, y: 46 }   // 밸런스 2026-12-02 [임시]
     ]
   },
   // ---------- 공항 지역 (2026-11-25, 기말: 공항에서 끝나는 한 판) ----------
@@ -199,7 +201,8 @@ LS.LOCATIONS = {
     spots: [
       { id: 'ac_fuel', label: '항공 급유 차량', type: 'gas_station', x: 22, y: 46 },
       { id: 'ac_shed', label: '정비 창고', type: 'junkyard', x: 46, y: 38 },
-      { id: 'ac_shelter', label: '화물 사무실', type: 'shelter', x: 58, y: 22 }
+      { id: 'ac_shelter', label: '화물 사무실', type: 'shelter', x: 58, y: 22 },
+      { id: 'ac_kiosk', label: '화물 터미널 매점', type: 'convenience', x: 74, y: 46 }   // 밸런스 2026-12-02 [임시]
     ]
   },
   ap_checkpoint: {
@@ -212,10 +215,59 @@ LS.LOCATIONS = {
     name: '공항 대피 접수대', region: 'airport', bg: 'street', map: { x: 1360, y: 460 }, terminal: true,
     spots: []
   },
+  // ---------- 군부대 주변 (2026-12-02, 05장·14장·16장). 무리 30%·중규모 ----------
+  // 주거 지역에서 도심과 다리를 거치지 않고 공항 화물 터미널로 이어지는 다른 길 [해석: 기획서는 지역만 정하고 연결은 정하지 않음]
   military_gate: {
-    name: '군부대 방향 (길 막힘)', region: 'military', bg: 'street', map: { x: 160, y: 700 }, alt: { residential: { x: 1480, y: 720 } },
-    exit: true,
-    spots: []
+    name: '군부대 진입로', region: 'military', bg: 'street', map: { x: 160, y: 450 }, alt: { residential: { x: 1480, y: 720 } },
+    spots: [
+      { id: 'mg_truck', label: '불탄 군용 트럭', type: 'roadside_car', x: 18, y: 62 },
+      { id: 'mg_store', label: '진입로 구멍가게', type: 'convenience', x: 34, y: 40 },
+      { id: 'mg_shelter', label: '버려진 면회객 숙소', type: 'shelter', x: 54, y: 26 }
+    ]
+  },
+  mil_road: {
+    name: '군 주변 국도', region: 'military', bg: 'street', map: { x: 470, y: 260 },
+    spots: [
+      { id: 'mr_cars', label: '국도 정체 차량', type: 'roadside_car', x: 16, y: 64 },
+      { id: 'mr_gas', label: '국도변 주유소', type: 'gas_station', x: 30, y: 44 },
+      { id: 'mr_house', label: '국도변 식당', type: 'house', x: 50, y: 38 }
+    ]
+  },
+  mil_checkpoint: {
+    name: '군 외곽 검문소', region: 'military', bg: 'street', map: { x: 470, y: 690 },
+    spots: [
+      { id: 'mc_jeep', label: '버려진 군용 지프', type: 'roadside_car', x: 18, y: 62 },
+      { id: 'mc_post', label: '검문 초소 막사', type: 'shelter', x: 46, y: 30 }
+    ]
+  },
+  mil_camp: {
+    name: '수송대 대기 캠프', region: 'military', bg: 'outskirts', map: { x: 820, y: 500 },
+    spots: [
+      { id: 'mp_tent', label: '의무 텐트 (의료 네트워크)', type: 'refuge', x: 44, y: 28 },
+      { id: 'mp_houses', label: '관사 아파트', type: 'apartment', x: 20, y: 42 }
+    ]
+  },
+  mil_base: {
+    name: '군부대 정문', region: 'military', bg: 'street', map: { x: 1120, y: 280 },
+    spots: [
+      { id: 'mb_gate', label: '정문 위병소 (군 연락망 거점)', type: 'refuge', x: 44, y: 28 },
+      { id: 'mb_px', label: '부대 앞 마트', type: 'mart', x: 20, y: 42 }
+    ]
+  },
+  mil_depot: {
+    name: '군 보급창', region: 'military', bg: 'street', map: { x: 1150, y: 710 },
+    spots: [
+      { id: 'md_fuel', label: '보급창 급유소', type: 'gas_station', x: 22, y: 46 },
+      { id: 'md_store', label: '보급 창고', type: 'depot', x: 44, y: 38 },
+      { id: 'md_shelter', label: '경비 막사', type: 'shelter', x: 60, y: 22 }
+    ]
+  },
+  mil_exit: {
+    name: '비행장 옆 도로', region: 'military', bg: 'street', map: { x: 1460, y: 500 }, alt: { airport: { x: 200, y: 790 } },
+    spots: [
+      { id: 'mx_cars', label: '철조망 옆 차량', type: 'roadside_car', x: 16, y: 64 },
+      { id: 'mx_shed', label: '비행장 정비 창고', type: 'junkyard', x: 40, y: 40 }
+    ]
   }
 };
 
@@ -262,7 +314,23 @@ LS.ROUTES = [
   { a: 'airport_road', b: 'ap_cargo', hours: 3, road: '큰길' },
   { a: 'ap_market', b: 'ap_checkpoint', hours: 3, road: '큰길' },
   { a: 'ap_cargo', b: 'ap_checkpoint', hours: 4, road: '큰길' },
-  { a: 'ap_checkpoint', b: 'ap_terminal', hours: 1, road: '검문 통과로', safe: true }   // 군이 지키는 길: 도로 사건 없음
+  { a: 'ap_checkpoint', b: 'ap_terminal', hours: 1, road: '검문 통과로', safe: true },  // 군이 지키는 길: 도로 사건 없음
+  // 군부대 주변 (2026-12-02): 주거 지역 → 군부대 → 공항 화물 터미널. 도심과 다리를 거치지 않는다
+  { a: 'res_village', b: 'military_gate', hours: 4, road: '큰길' },
+  { a: 'res_cross', b: 'military_gate', hours: 4, road: '큰길' },
+  { a: 'military_gate', b: 'mil_road', hours: 4, road: '큰길' },
+  { a: 'military_gate', b: 'mil_checkpoint', hours: 3, road: '큰길' },
+  { a: 'mil_road', b: 'mil_camp', hours: 4, road: '큰길' },
+  { a: 'mil_checkpoint', b: 'mil_camp', hours: 3, road: '큰길' },
+  { a: 'mil_road', b: 'mil_base', hours: 5, road: '큰길' },
+  { a: 'mil_camp', b: 'mil_base', hours: 3, road: '큰길' },
+  { a: 'mil_camp', b: 'mil_depot', hours: 4, road: '큰길' },
+  { a: 'mil_base', b: 'mil_depot', hours: 4, road: '큰길' },
+  { a: 'mil_base', b: 'mil_exit', hours: 6, road: '큰길' },
+  { a: 'mil_depot', b: 'mil_exit', hours: 3, road: '큰길' },
+  // 숨은 길 (05장 예시 '군부대 옆길'): 장우현이 합류하면 드러난다
+  { a: 'mil_checkpoint', b: 'mil_depot', hours: 2, road: '군부대 옆길', hidden: true, reveal: 'sideRoad' },
+  { a: 'mil_exit', b: 'ap_cargo', hours: 3, road: '큰길' }
 ];
 
 // 운전 시간 배율 적용 (data/config.js routeScale). 30분 단위로 반올림

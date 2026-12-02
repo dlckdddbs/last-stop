@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- 임시 초상: 문경호 (예비군, 크게 다침) -->
+  <rect width="256" height="256" fill="#26261f"/>
+  <path d="M28 256 C34 190 82 166 128 166 C174 166 222 190 228 256 Z" fill="#5b5f45"/>
+  <rect x="112" y="142" width="32" height="30" fill="#c79470"/>
+  <ellipse cx="128" cy="110" rx="44" ry="50" fill="#c79470"/>
+  <path d="M84 84 C90 60 110 54 128 54 C150 54 168 62 172 86 Z" fill="#3b3a33"/>
+  <path d="M84 96 L172 88 L172 104 L84 110 Z" fill="#e8e2d6"/>
+  <ellipse cx="110" cy="122" rx="5" ry="3" fill="#2a2a2a"/>
+  <ellipse cx="146" cy="122" rx="5" ry="3" fill="#2a2a2a"/>
+  <path d="M116 146 C124 142 132 142 140 146" stroke="#7a4e3a" stroke-width="4" fill="none"/>
+  <text x="18" y="38" font-family="Malgun Gothic, sans-serif" font-size="28" font-weight="700" fill="#dcd6b0">문</text>
+</svg>

@@ -91,12 +91,14 @@ LS.World = (function () {
   }
 
   // 길 상태: 숨은 길은 드러나기 전엔 없고, 다리처럼 닫히는 길은 닫힌 뒤 지날 수 없다 (05장)
+  // 숨은 길이 드러나는 조건: r.reveal 표시 (없으면 다리 폐쇄). 예: 군부대 옆길은 장우현이 합류하면 'sideRoad'
+  function revealed(state, r) { return !r.hidden || !!(state && state.flags[r.reveal || 'bridgeClosed']); }
   function routeOpen(state, r) {
-    if (r.hidden && !(state && state.flags.bridgeClosed)) return false;
+    if (!revealed(state, r)) return false;
     if (r.closesDay && state && state.flags.bridgeClosed) return false;
     return true;
   }
-  function routeVisible(state, r) { return !(r.hidden && !(state && state.flags.bridgeClosed)); }
+  function routeVisible(state, r) { return revealed(state, r); }
 
   function routesFrom(id, state) {
     return LS.ROUTES.filter((r) => (r.a === id || r.b === id) && routeOpen(state, r)).map((r) => ({

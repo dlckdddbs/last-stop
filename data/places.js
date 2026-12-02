@@ -4,17 +4,17 @@ window.LS = window.LS || {};
 LS.SPOT_TYPES = {
   house: {
     name: '주택', hours: 2, crew: 2,
-    loot: { food: [4, 6], parts: [0, 1] },
+    loot: { food: [5, 8], parts: [0, 1] },      // 밸런스 2026-12-02 [임시]: 기획서 4~6 → 길이 1.5배가 되며 +25%
     freshRatio: 0.3           // 임시값: 획득 식량 중 신선식품 비율 (기획서에 없음)
   },
   convenience: {
     name: '편의점', hours: 3, crew: 2,
-    loot: { food: [8, 12] },
+    loot: { food: [10, 15] },                   // 밸런스 [임시]: 8~12 → 10~15
     freshRatio: 0.25          // 임시값
   },
   mart: {
     name: '마트', hours: 4, crew: 2,
-    loot: { food: [16, 24] },
+    loot: { food: [20, 30] },                   // 밸런스 [임시]: 16~24 → 20~30
     freshRatio: 0.5           // 임시값
   },
   pharmacy: {
@@ -37,13 +37,19 @@ LS.SPOT_TYPES = {
   // 주거 지역 (5단계, 05장 장소 유형: 학교·아파트). 수치는 임시값
   school: {
     name: '학교', hours: 3, crew: 2,
-    loot: { food: [6, 10], meds: [0, 1] },
+    loot: { food: [8, 12], meds: [0, 1] },      // 밸런스 [임시]: 6~10 → 8~12
     freshRatio: 0.2
   },
   apartment: {
     name: '아파트', hours: 4, crew: 2,
-    loot: { food: [8, 14], parts: [0, 2] },
+    loot: { food: [10, 18], parts: [0, 2] },    // 밸런스 [임시]: 8~14 → 10~18
     freshRatio: 0.3
+  },
+  // 군부대 주변 (2026-12-02): 군 보급 창고 — 전투식량과 부품. 수치는 [임시]
+  depot: {
+    name: '보급 창고', hours: 4, crew: 2,
+    loot: { food: [10, 16], parts: [2, 4] },
+    freshRatio: 0
   },
   // 잠자리 건물 (2026-11-10): 파밍 건물과 따로, 장소마다 있을 수도 없을 수도 있다. 버스에서 걸어서 15~20분
   shelter: {

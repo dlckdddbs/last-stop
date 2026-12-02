@@ -117,10 +117,10 @@ LS.Demo = (function () {
     },
     lastday: {
       label: '마감 직전에서 시작 (실패 시연)',
-      sub: '30일째 18:00 · 화물 터미널 · 연료 1·식량 4 · 검문에 낼 물자가 모자라다',
-      note: '시연용 지름길: 마감 6시간 전이에요. 검문에 낼 물자가 모자라서, 접수 마감을 넘기는 결말을 볼 수 있어요.',
+      sub: '30일째 14:00 · 화물 터미널 · 연료 1·식량 4 · 검문에 낼 물자가 모자라다',
+      note: '시연용 지름길: 마감 10시간 전이에요. 검문에 낼 물자가 모자라서, 접수 마감을 넘기는 결말을 볼 수 있어요.',
       build(s) {
-        base(s, at(30, 18), 'ap_cargo', 'lastday');
+        base(s, at(30, 14), 'ap_cargo', 'lastday');   // 2026-12-02: 길 1.5배로 검문소까지 6시간 (18시에 출발하면 마감에 닿는다)
         visit(s, PATH_TO_DOWNTOWN.concat(['dt_mall', 'airport_road', 'ap_cargo']));
         join(s, 'kim_narae', 'res_conv', 25);
         s.requests.offered.narae_brother = true;
